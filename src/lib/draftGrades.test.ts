@@ -57,3 +57,21 @@ test("ranking retains distinctions when displayed grades both reach 100", () => 
   assert.equal(lower.score,100);
   assert.ok(high.edge > lower.edge);
 });
+
+test("recent picks reflect production, value growth, and nearby alternatives", () => {
+  const reported: Record<string, number> = {"Carnell Tate":6022, "Antonio Williams":4196, "Nicholas Singleton":2401, "Omar Cooper":4530};
+  const rows = gradeDrafts(picks.map(p => reported[p.name] ? {...p, now:{date:asOf,value:reported[p.name]}} : p), asOf);
+  const get = (name:string) => rows.find(p => p.name === name)!;
+  assert.equal(get("Carnell Tate").outcome!.letter, "A");
+  assert.equal(get("Antonio Williams").outcome!.letter, "A");
+  assert.ok(get("Omar Cooper").outcome!.score >= get("Omar Cooper").entry!.score + 5);
+  assert.ok(get("Nicholas Singleton").outcome!.score < 70);
+});
+
+test("unavailable production and later-pick prices do not invent evidence", () => {
+  const target = selected("Carnell Tate");
+  const noEvidence = picks.map(p => p.id === target.id ? {...p, games:0, points:0, seasons:[]} : p.draft === target.draft && p.overall > target.overall && p.overall <= target.overall+4 ? {...p,now:null} : p);
+  const result = gradeDrafts(noEvidence,asOf).find(p => p.id === target.id)!;
+  assert.equal(result.outcome!.breakdown!.productionAdjustment, 0);
+  assert.equal(result.outcome!.breakdown!.alternativeBonus, 0);
+});
