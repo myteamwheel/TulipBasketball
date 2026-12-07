@@ -38,7 +38,7 @@ function Asset({ asset }: { asset: AssetView }) {
     <span className={cls}>{body}</span>
   );
 }
-function Offer({ offer }: { offer: TradeFinderOffer }) {
+function Offer({ offer, teamName }: { offer: TradeFinderOffer; teamName: string }) {
   const edgeClass =
     offer.adjustedEdge > 0
       ? "text-emerald-300"
@@ -50,7 +50,7 @@ function Offer({ offer }: { offer: TradeFinderOffer }) {
       <div className="grid gap-3 lg:grid-cols-[1fr_32px_1fr_180px] lg:items-center">
         <div>
           <div className="mb-1 text-[9px] uppercase tracking-wide text-red-300/70">
-            Orlando Oswalds give
+            {teamName} give
           </div>
           <div className="flex flex-wrap gap-1.5">
             {offer.give.map((a) => (
@@ -61,7 +61,7 @@ function Offer({ offer }: { offer: TradeFinderOffer }) {
         <div className="hidden text-center text-neutral-700 lg:block">→</div>
         <div>
           <div className="mb-1 text-[9px] uppercase tracking-wide text-emerald-300/70">
-            Orlando Oswalds get
+            {teamName} get
           </div>
           <div className="flex flex-wrap gap-1.5">
             {offer.get.map((a) => (
@@ -79,7 +79,7 @@ function Offer({ offer }: { offer: TradeFinderOffer }) {
           <div
             className={`mt-1 text-xs font-semibold tabular-nums ${edgeClass}`}
           >
-            Orlando Oswalds edge {signed(offer.adjustedEdge)}
+            {teamName} edge {signed(offer.adjustedEdge)}
           </div>
         </div>
       </div>
@@ -236,7 +236,7 @@ export default function TradeFinderBoard({ data }: { data: TradeFinderData }) {
                 </div>
                 <div className="text-[10px] text-neutral-500">Direct value match</div>
               </div>
-              <Offer offer={offer} />
+              <Offer teamName={data.primaryManagerName} offer={offer} />
             </details>
           ))}
           {shopAsset && !shopMatches.length ? (
@@ -369,7 +369,7 @@ export default function TradeFinderBoard({ data }: { data: TradeFinderData }) {
                 </div>
                 <div className="mt-3 space-y-2">
                   {t.offers.map((o, i) => (
-                    <Offer key={i} offer={o} />
+                    <Offer key={i} offer={o} teamName={data.primaryManagerName} />
                   ))}
                 </div>
               </details>
@@ -386,7 +386,7 @@ export default function TradeFinderBoard({ data }: { data: TradeFinderData }) {
               {data.orlandoNeeds.map((n, i) => <div key={n.position} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3"><div className="font-semibold text-neutral-100">Market weakness #{i + 1}: {n.position}</div><div className="mt-1 text-neutral-500">{n.note}</div></div>)}
             </div>
             {partners.length ? <section className="mt-3"><h3 className="font-semibold text-neutral-200">Trade-partner map</h3><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{partners.map(p => <button key={p.id} aria-pressed={owner === p.id} onClick={() => setOwner(p.id)} className="rounded-md bg-neutral-950 p-2.5 text-left hover:bg-neutral-800"><strong className="text-neutral-200">{p.name}</strong><span className="mt-1 block text-neutral-500">Needs {p.needs.join(" / ")} · {p.count} target matches</span></button>)}</div></section> : null}
-            <p className="mt-3">Offer pool: {data.playerTradeChipCount} eligible Orlando Oswalds players and {data.pickTradeChipCount} verified owned picks. Packages can return multiple opposing assets and use up to three Orlando Oswalds pieces. Both teams must remain within active-roster limits.</p>
+            <p className="mt-3">Offer pool: {data.playerTradeChipCount} eligible {data.primaryManagerName} players and {data.pickTradeChipCount} verified owned picks. Packages can return multiple opposing assets and use up to three {data.primaryManagerName} pieces. Both teams must remain within active-roster limits.</p>
           </details>
         </>
       )}
