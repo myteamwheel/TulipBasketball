@@ -5,7 +5,7 @@ export type Selection = {
   owner: string | null; manager: string | null; team: string | null; profile: string | null;
   at: Quote | null; two: Quote | null; due: string; now: Quote | null; games: number; points: number; seasons?: {year:number; games:number; points:number}[]; one?: Quote | null; three?: Quote | null;
 };
-export type Grade = { letter: string; score: number; edge: number; penalty: number; breakdown?: { benchmark: number; marketScore: number; productionAdjustment: number; historyQuotes: number; rawScore: number }; };
+export type Grade = { letter: string; score: number; edge: number; penalty: number; breakdown?: { benchmark: number; marketScore: number; productionAdjustment: number; valueChangeAdjustment: number; alternativeBonus: number; comparableCount: number; historyQuotes: number; rawScore: number }; };
 export type GradedPick = Selection & { entry: Grade | null; outcome: Grade | null; current: Quote | null };
 export type Lens = "entry" | "outcome";
 
@@ -60,10 +60,21 @@ export function gradeDrafts(picks: Selection[], asOf: string): GradedPick[] {
     }, 0);
     // Credit sustained production and discount tiny samples. Older selections
     // have had more opportunity to produce. Recent picks stay provisional.
-    const productionAdjustment = years >= 1 && p.seasons
-      ? Math.max(-14, Math.min(14, 9 * seasonCredit - ([0, 12, 8, 6, 6][Math.min(p.round, 4)] + (seasonCredit < 0.35 && years >= 2 ? 4 : 0)) * Math.min(1, years / 2)))
+    const firstYearProduction = p.games > 0 && Number.isFinite(p.points)
+      ? Math.max(-7, Math.min(7, 12 * (p.points / p.games / (target[p.pos] ?? 12) - 0.5))) * Math.min(1, p.games / 6)
       : 0;
+    const careerProduction = p.seasons?.some(season => season.games > 0)
+      ? Math.max(-14, Math.min(14, 9 * seasonCredit - ([0, 12, 8, 6, 6][Math.min(p.round, 4)] + (seasonCredit < 0.35 && years >= 2 ? 4 : 0)) * Math.min(1, years / 2)))
+      : firstYearProduction;
+    const careerWeight = Math.max(0, Math.min(1, years - 1));
+    const productionAdjustment = firstYearProduction * (1 - careerWeight) + careerProduction * careerWeight;
     const alternatives = board.filter(x => x.overall > p.overall && x.overall <= p.overall + 4);
+    const comparable = alternatives.flatMap(other => { const quote = fresh(other); return quote ? [quote.value] : []; });
+    // Credit beating nearby choices in proportion to verified coverage; ties earn no bonus.
+    const alternativeBonus = current ? 6 * comparable.filter(value => current.value > value).length / 4 : 0;
+    // A separate, bounded signal measures change in this player's value since the draft.
+    const valueChangeAdjustment = current && p.at && p.at.value > 0
+      ? Math.max(-5, Math.min(5, 12 * Math.log2((current.value + 750) / (p.at.value + 750)))) : 0;
     const roundWeight = [0, 2.4, 1.8, 1.1, 0.6][Math.min(p.round, 4)];
     const penalty = current ? alternatives.reduce((sum, other) => {
       const value = fresh(other)?.value;
@@ -74,8 +85,8 @@ export function gradeDrafts(picks: Selection[], asOf: string): GradedPick[] {
       return sum + roundWeight * position * proximity * gap;
     }, 0) : 0;
     const outcome = marketScore === null || benchmark === null ? null : {
-      ...makeGrade(marketScore + productionAdjustment, Math.min(10, penalty)),
-      breakdown: { benchmark, marketScore, productionAdjustment, historyQuotes: checkpoints.length, rawScore: marketScore + productionAdjustment - Math.min(10, penalty) },
+      ...makeGrade(marketScore + productionAdjustment + valueChangeAdjustment + alternativeBonus, Math.min(10, penalty)),
+      breakdown: { benchmark, marketScore, productionAdjustment, valueChangeAdjustment, alternativeBonus, comparableCount: comparable.length, historyQuotes: checkpoints.length, rawScore: marketScore + productionAdjustment + valueChangeAdjustment + alternativeBonus - Math.min(10, penalty) },
     };
     return { ...p, entry, current, outcome };
   }));
