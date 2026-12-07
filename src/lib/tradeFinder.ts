@@ -1,3 +1,4 @@
+import { resolveTradeTeam, tradeFinderCacheKey } from "@/lib/tradeTeamSelection";
 import { simulateDynastyBoys } from "@/lib/leagueSimulation";
 import { getDecisionGradePredictiveModels } from "@/lib/predictiveSafety";
 import { getProjectionDashboardData } from "@/lib/weeklyProjection";
@@ -262,9 +263,12 @@ function dataConfidence(
     return "MEDIUM";
   return "LOW";
 }
-export async function buildTradeFinderData(): Promise<TradeFinderData | null> {
-  const primary = await getPrimaryManager();
-  if (!primary) return null;
+export async function buildTradeFinderData(managerId?: string): Promise<TradeFinderData | null> {
+  const defaultManager = await getPrimaryManager();
+  if (!defaultManager) return null;
+  const allManagers = await getAllManagers();
+  const selectedId = resolveTradeTeam(allManagers, managerId, defaultManager.id);
+  const primary = allManagers.find((manager) => manager.id === selectedId) ?? defaultManager;
   const entries = await getAllCurrentRosterEntries(),
     playerIds = entries.map((e) => e.playerId);
   const [
@@ -282,7 +286,7 @@ export async function buildTradeFinderData(): Promise<TradeFinderData | null> {
     getFreshCurrentMarketMix(playerIds),
     computeAllTeamValuations(),
     getLatestSlotMap(),
-    getAllManagers(),
+    Promise.resolve(allManagers),
     fetchFreshTradedPickOwnershipState().catch(() => null),
     fetchFreshDraftPickMarketValues().catch(() => []),
     prisma.league.findFirst({
@@ -292,8 +296,9 @@ export async function buildTradeFinderData(): Promise<TradeFinderData | null> {
     getLatestMarketSourceStatuses(),
   ]);
   const primaryEntries = entries.filter((e) => e.managerId === primary.id);
-  await ensureInitialOrlandoStrategyDefaults(primary.id, primaryEntries);
-  const strategies = await getPlayerStrategies(playerIds);
+  const isOrlando = primary.id === defaultManager.id;
+  if (isOrlando) await ensureInitialOrlandoStrategyDefaults(primary.id, primaryEntries);
+  const strategies = isOrlando ? await getPlayerStrategies(playerIds) : new Map<string, StrategyStatus>();
   const assets: LiveAsset[] = entries
     .map((entry) => {
       const pm = market.get(entry.playerId)!,
@@ -414,7 +419,7 @@ export async function buildTradeFinderData(): Promise<TradeFinderData | null> {
           const rank = managerPositionRank(primary.id, position, valuations);
           let score = 35 + targetAdjustment(strategies.get(target.id));
           score += Math.max(0, Math.min(24, (rank - 3) * 3));
-          if (rank >= 8) tags.push(`Orlando Oswalds #${rank} ${position}`);
+          if (rank >= 8) tags.push(`${publicTeamName(primary)} #${rank} ${position}`);
           if (target.value >= 2500 && target.value <= 6500) score += 8;
           else if (target.value <= 7600) score += 4;
           if (target.change30dPercent !== null && target.change30dPercent < 0) {
@@ -474,13 +479,12 @@ export async function buildTradeFinderData(): Promise<TradeFinderData | null> {
             confidence,
             tags: [...new Set(tags)].slice(0, 5),
             ownerNeeds,
-            why: `${motive(primary.id, best.get as LiveAsset[], best.give as LiveAsset[])} ${target.managerName}: ${motive(target.managerId, best.give as LiveAsset[], best.get as LiveAsset[])} ${position} is a market weakness for Orlando Oswalds at #${rank} by start-eligible dynasty capital${rankingComplete ? "" : " (provisional)"}. ${target.managerName}'s weakest market-capital groups include ${ownerNeeds.join(" / ")}. ${movementText}.`,
+            why: `${motive(primary.id, best.get as LiveAsset[], best.give as LiveAsset[])} ${target.managerName}: ${motive(target.managerId, best.give as LiveAsset[], best.get as LiveAsset[])} ${position} is a market weakness for ${publicTeamName(primary)} at #${rank} by start-eligible dynasty capital${rankingComplete ? "" : " (provisional)"}. ${target.managerName}'s weakest market-capital groups include ${ownerNeeds.join(" / ")}. ${movementText}.`,
             offers,
           } satisfies TradeFinderTarget;
         })
         .filter((t): t is TradeFinderTarget => t !== null)
-        .sort((a, b) => b.fitScore - a.fitScore || b.value - a.value)
-        .slice(0, 30);
+        .sort((a, b) => b.fitScore - a.fitScore || b.value - a.value);
   const calculatorAssets: TradeCalculatorAsset[] = [...assets, ...allPickAssets]
     .filter((a) => a.assetType === "pick" || !a.isStale)
     .map(({ change30d, change30dPercent, ...asset }) => {
@@ -549,21 +553,22 @@ async function ensureTradeFinderCache() {
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "TradeFinderCache" (id text PRIMARY KEY, "computedAt" timestamptz NOT NULL DEFAULT now(), data jsonb NOT NULL)`);
 }
 
-// Bump this when the target-ranking algorithm changes so deployments do not
-// keep serving a pre-change score snapshot for the 24-hour cache window.
-const TRADE_FINDER_CACHE_ID = "guarded-v3";
-
-export async function refreshTradeFinderCache(): Promise<TradeFinderData | null> {
-  const data = await buildTradeFinderData();
+// Cache each perspective separately so one team's offers cannot be served to another.
+export async function refreshTradeFinderCache(managerId?: string): Promise<TradeFinderData | null> {
+  const data = await buildTradeFinderData(managerId);
   if (!data) return null;
   await ensureTradeFinderCache();
-  await prisma.$executeRawUnsafe(`INSERT INTO "TradeFinderCache" (id, "computedAt", data) VALUES ($1, now(), $2::jsonb) ON CONFLICT (id) DO UPDATE SET "computedAt"=now(), data=EXCLUDED.data`, TRADE_FINDER_CACHE_ID, JSON.stringify(data));
+  await prisma.$executeRawUnsafe(`INSERT INTO "TradeFinderCache" (id, "computedAt", data) VALUES ($1, now(), $2::jsonb) ON CONFLICT (id) DO UPDATE SET "computedAt"=now(), data=EXCLUDED.data`, tradeFinderCacheKey(data.primaryManagerId), JSON.stringify(data));
   return data;
 }
 
-export async function getTradeFinderData(): Promise<TradeFinderData | null> {
+export async function getTradeFinderData(managerId?: string): Promise<TradeFinderData | null> {
+  const defaultManager = await getPrimaryManager();
+  if (!defaultManager) return null;
+  const managers = await getAllManagers();
+  const selectedId = resolveTradeTeam(managers, managerId, defaultManager.id);
   await ensureTradeFinderCache();
-  const rows = await prisma.$queryRawUnsafe<Array<{ data: TradeFinderData; computedAt: Date }>>(`SELECT data, "computedAt" FROM "TradeFinderCache" WHERE id=$1 LIMIT 1`, TRADE_FINDER_CACHE_ID);
+  const rows = await prisma.$queryRawUnsafe<Array<{ data: TradeFinderData; computedAt: Date }>>(`SELECT data, "computedAt" FROM "TradeFinderCache" WHERE id=$1 LIMIT 1`, tradeFinderCacheKey(selectedId));
   if (rows[0] && Date.now() - new Date(rows[0].computedAt).getTime() < 24 * 3600000) return { ...rows[0].data, computedAt: rows[0].computedAt.toISOString() };
-  return refreshTradeFinderCache();
+  return refreshTradeFinderCache(selectedId);
 }
