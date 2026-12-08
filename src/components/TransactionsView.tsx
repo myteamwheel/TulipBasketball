@@ -1,3 +1,4 @@
+import { priorVerifiedKtcPick, priorVerifiedKtcPlayer } from "@/lib/verifiedKtc";
 import { getDataHealth } from "@/lib/dataHealth";
 import { verifiedRetirement } from "@/lib/verifiedRetirements";
 import matchupData from "@/data/trade-matchups.json";
@@ -122,7 +123,7 @@ export default async function TransactionsPage({ searchParams, review = false }:
     const player = playerBySleeper.get(sleeperId);
     const retiredSource = verifiedRetirement(sleeperId, player?.nflTeam);
     const profile = profileHistory.get(sleeperId);
-    const daily = recovered.prices[activeTransactionId]?.["player:" + sleeperId] ??
+    const daily = priorVerifiedKtcPlayer(sleeperId, date) ?? recovered.prices[activeTransactionId]?.["player:" + sleeperId] ??
       (profile ? priorDayPrice(profile.history, date.getTime(), [profile.profile]) : null) ??
       expertEstimates.prices[activeTransactionId]?.["player:" + sleeperId];
     const archiveQuote = draftQuotes.get(sleeperId);
@@ -132,6 +133,7 @@ export default async function TransactionsPage({ searchParams, review = false }:
       date,
       (observation) => observation.validationStatus === "VALID",
     );
+    const chosenMove = atMove?.timing === "NEXT_DAY_APPROXIMATION" && daily?.method === "ARCHIVED_KTC_PRE_TRADE" ? null : atMove;
     const market = currentMarket.get(player.id);
     const fallback = (!market || market.isStale || market.currentValue === null) ? archiveQuote : undefined;
     const frozen = frozenPrices.get(activeTransactionId)?.[player.id];
@@ -142,15 +144,15 @@ export default async function TransactionsPage({ searchParams, review = false }:
       playerId: player.id,
       label: `${player.fullName} (${player.position})`,
       assetType: "player",
-      atTradeValue: frozen?.value ?? atMove?.snapshot.value ?? daily?.value ?? null,
-      historicalDaily: !frozen && !atMove ? daily : undefined,
+      atTradeValue: frozen?.value ?? chosenMove?.snapshot.value ?? daily?.value ?? null,
+      historicalDaily: !frozen && !chosenMove ? daily : undefined,
       currentValue: market && !market.isStale && market.currentValue !== null ? market.currentValue : fallback?.value ?? (retiredEstimate ? 0 : null),
       currentDailyDate: fallback?.date ?? null,
       currentValueIsRetired: retiredEstimate,
       retiredSource: retiredEstimate ? retiredSource : undefined,
       currentObservedAt: market && !market.isStale ? market.currentObservedAt : null,
-      atMoveObservedAt: frozen ? new Date(frozen.observedAt) : atMove?.snapshot.observedAt ?? null,
-      atMoveTiming: frozen?.timing ?? atMove?.timing ?? null,
+      atMoveObservedAt: frozen ? new Date(frozen.observedAt) : chosenMove?.snapshot.observedAt ?? null,
+      atMoveTiming: frozen?.timing ?? chosenMove?.timing ?? null,
       priceSource: frozen ? "Preserved KTC observation" : "Verified KTC observation",
     };
   }
@@ -166,7 +168,7 @@ export default async function TransactionsPage({ searchParams, review = false }:
     const draftedRetirement = resolution ? verifiedRetirement(resolution.playerId, drafted?.nflTeam) : undefined;
     const draftedRetiredEstimate = !!draftedRetirement && !draftedQuote && (!draftedMarket || draftedMarket.isStale || draftedMarket.currentValue === null);
     const frozen = frozenPrices.get(activeTransactionId)?.[`pick:${pick.season}:${pick.round}:${pick.roster_id}`];
-    const daily = recovered.prices[activeTransactionId]?.[`pick:${pick.season}:${pick.round}:${pick.roster_id}`] ?? expertEstimates.prices[activeTransactionId]?.[`pick:${pick.season}:${pick.round}:${pick.roster_id}`];
+    const daily = priorVerifiedKtcPick(String(pick.season), pick.round, date) ?? recovered.prices[activeTransactionId]?.[`pick:${pick.season}:${pick.round}:${pick.roster_id}`] ?? expertEstimates.prices[activeTransactionId]?.[`pick:${pick.season}:${pick.round}:${pick.roster_id}`];
     const currentValue = resolution ? null : currentPickMarketValue(pickMarket, Number(pick.season), pick.round, null);
     const currentObservedAt = currentValue === null ? null : pickMarket.filter(row => Number(row.season) === Number(pick.season) && row.round === pick.round).map(row => row.sourceUpdatedAt).filter(Boolean).sort()[0] ?? null;
     return {
@@ -188,14 +190,20 @@ export default async function TransactionsPage({ searchParams, review = false }:
   const rows = transactions.map((tx) => {
     activeLeagueId = transactionLeague.get(tx.sleeperTransactionId) ?? SLEEPER_LEAGUE_ID;
     activeTransactionId = tx.sleeperTransactionId;
+    let completedAt = tx.sleeperCreatedAt;
+    try {
+      const payload = JSON.parse(tx.rawPayload);
+      if (tx.status === "complete" && Number.isSafeInteger(payload.status_updated) && payload.status_updated >= +tx.sleeperCreatedAt)
+        completedAt = new Date(payload.status_updated);
+    } catch { /* Preserve the recorded creation date when completion is unavailable. */ }
     const adds = record(tx.adds), drops = record(tx.drops), picks = array<TradedPick>(tx.draftPicks);
     const faab = parseFaabTransfers(tx.waiverBudget);
     const rosterIds = [...new Set([...array<number>(tx.rosterIdsInvolved), ...Object.values(adds), ...Object.values(drops), ...picks.flatMap((p) => [p.owner_id, p.previous_owner_id]), ...faab.flatMap(p => [p.sender, p.receiver])])];
     const sides = rosterIds.map((rosterId) => {
-      const gotPlayers = Object.entries(adds).filter(([, owner]) => owner === rosterId).map(([id]) => playerAsset(id, tx.sleeperCreatedAt));
-      const gavePlayers = Object.entries(drops).filter(([, owner]) => owner === rosterId).map(([id]) => playerAsset(id, tx.sleeperCreatedAt));
-      const gotPicks = picks.filter((p) => p.owner_id === rosterId).map((p) => pickAsset(p, tx.sleeperCreatedAt));
-      const gavePicks = picks.filter((p) => p.previous_owner_id === rosterId).map((p) => pickAsset(p, tx.sleeperCreatedAt));
+      const gotPlayers = Object.entries(adds).filter(([, owner]) => owner === rosterId).map(([id]) => playerAsset(id, completedAt));
+      const gavePlayers = Object.entries(drops).filter(([, owner]) => owner === rosterId).map(([id]) => playerAsset(id, completedAt));
+      const gotPicks = picks.filter((p) => p.owner_id === rosterId).map((p) => pickAsset(p, completedAt));
+      const gavePicks = picks.filter((p) => p.previous_owner_id === rosterId).map((p) => pickAsset(p, completedAt));
       const gave = [...gavePlayers, ...gavePicks], got = [...gotPlayers, ...gotPicks];
       const budget = faabForRoster(faab, rosterId);
       return {
@@ -212,13 +220,13 @@ export default async function TransactionsPage({ searchParams, review = false }:
           : null,
       };
     }).filter((side) => side.got.length || side.gave.length || (side.faabSent ?? 0) > 0 || (side.faabReceived ?? 0) > 0);
-    return { tx, sides, bid: waiverBid(tx.rawPayload), faab };
+    return { tx, completedAt, sides, bid: waiverBid(tx.rawPayload), faab };
   });
 
   if (review) {
-    const trades: ReviewTrade[] = rows.map(({ tx, sides }) => ({
+    const trades: ReviewTrade[] = rows.map(({ tx, completedAt, sides }) => ({
       id: tx.id,
-      date: tx.sleeperCreatedAt.toISOString(),
+      date: completedAt.toISOString(),
       season: history.seasons.find(s => s.leagueId === transactionLeague.get(tx.sleeperTransactionId))?.season ?? currentLeague?.season,
       sides: sides.map(side => ({
         ...side,

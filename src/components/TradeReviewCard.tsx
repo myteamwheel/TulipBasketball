@@ -12,6 +12,7 @@ const phaseGrade = (side: ReviewSide, phase: "atTrade" | "current") => phase ===
 const grade = (side: ReviewSide, phase: "atTrade" | "current") => phaseGrade(side, phase)?.status === "EXCLUDED" ? "FAAB only" : phaseGrade(side, phase)?.grade ?? "Unrated";
 function dailyLabel(asset: ReviewAsset) {
   const method = asset.historicalDaily?.method;
+  if (method === "ARCHIVED_KTC_PICK_TIER") return "KTC prior-date mid-tier scenario";
   if (method === 'DYNASTYPROCESS_ESTIMATE') return `DynastyProcess ${formatPoints(asset.historicalDaily?.originalValue ?? null)} → KTC scale · estimate`;
   if (method === 'ARCHIVED_KTC_PRE_TRADE') return 'earlier KTC round average · estimate';
   if (method === 'ARCHIVED_KTC_POST_TRADE') return asset.assetType === 'pick' ? 'post-trade KTC round average · estimate' : 'post-trade KTC · estimate';

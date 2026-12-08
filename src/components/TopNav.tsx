@@ -49,6 +49,7 @@ const groups: NavGroup[] = [
     href: "/audit",
     links: [
       { href: "/audit/report", label: "Full report" },
+      { href: "/audit/league", label: "League asset audit" },
       { href: "/refresh-history", label: "Refresh history" },
       { href: "/settings", label: "Data health" },
       { href: "/data-export", label: "Export" },

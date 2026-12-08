@@ -1,3 +1,4 @@
+import { getVerifiedKtcRange, verifiedKtcArchive } from "@/lib/verifiedKtc";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { computeMarketDataForPlayer } from "@/lib/metrics";
@@ -75,6 +76,8 @@ export default async function PlayerDetailPage({ params }: { params: Promise<{ i
   const rangePosition = high !== undefined && low !== undefined && high > low && current
     ? (market.currentValue! - low) / (high - low) * 100 : null;
   const latest = market.currentValue;
+  const archiveChart = verifiedKtcArchive.players[player.sleeperId];
+  const archiveRange = archiveChart ? getVerifiedKtcRange(archiveChart.rows) : null;
   const quoteLabel = (quote: { observedAt: Date; value: number } | null) =>
     quote ? `${formatPoints(quote.value)} · ${formatDateTimeEastern(quote.observedAt.toISOString())}` : "Unavailable";
 
@@ -115,6 +118,16 @@ export default async function PlayerDetailPage({ params }: { params: Promise<{ i
         </p>
       </section>
     ) : null}
+    {archiveRange && archiveChart ? <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
+      <SectionHeader title="Verified KTC chart archive" description="Published Superflex chart dates. These quotes have day precision." />
+      <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+        <div><dt>Chart high</dt><dd>{formatPoints(archiveRange.high[1])} · {archiveRange.high[0]}</dd></div>
+        <div><dt>Chart low</dt><dd>{formatPoints(archiveRange.low[1])} · {archiveRange.low[0]}</dd></div>
+        <div><dt>From chart high</dt><dd>{formatPercent(current && latest !== null ? (latest / archiveRange.high[1] - 1) * 100 : null)}</dd></div>
+        <div><dt>From chart low</dt><dd>{formatPercent(current && latest !== null ? (latest / archiveRange.low[1] - 1) * 100 : null)}</dd></div>
+      </dl>
+      <p className="mt-3 text-xs text-neutral-400">{archiveRange.count.toLocaleString()} observations · <a className="underline" href={archiveChart.url}>Source chart</a> · <a className="underline" href={`/api/audit/league-history?version=${verifiedKtcArchive.version}&table=player-prices&player=${player.sleeperId}`}>Download dated prices</a></p>
+    </section> : null}
     <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3"><SectionHeader title="KTC history" description="Validated observations only; daily-close view removes duplicate ingestion noise."/><KtcHistoryChart ownership={chartStints} career={[market.recordedHigh, market.recordedLow]} points={quotes.map((observation) => ({ value: observation.value, observedAt: observation.observedAt.toISOString(), validationStatus: observation.validationStatus }))}/></section>
     <div className="grid gap-4 lg:grid-cols-2"><section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3"><SectionHeader title="Observation log" description={`${market.observationCount} distinct validated price states in decision history.`}/><div className="max-h-80 overflow-auto"><table className="w-full text-xs"><tbody>{[...observations].reverse().map((observation) => <tr key={observation.id} className="border-t border-neutral-800"><td className="py-1 text-neutral-400">{formatDateTimeEastern(observation.observedAt.toISOString())}</td><td className="py-1 text-right text-neutral-100">{formatPoints(observation.value)}</td></tr>)}</tbody></table></div></section><section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
       <SectionHeader title="Recorded ownership ledger" description="Ownership ranges use confirmed Sleeper completion times. Historical gaps are possible." />
