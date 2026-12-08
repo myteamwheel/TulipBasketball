@@ -137,12 +137,14 @@ export function resolveDatabaseUrl() {
 }
 
 const databaseUrl = resolveDatabaseUrl();
-const pool = globalForPrisma.pgPool ?? new Pool({ connectionString: databaseUrl });
+// Keep a burst of concurrent server requests from opening the driver default
+// of ten connections for each warm Vercel instance.
+const pool = globalForPrisma.pgPool ?? new Pool({
+  connectionString: databaseUrl, max: 4, idleTimeoutMillis: 5000, connectionTimeoutMillis: 8000,
+});
 const adapter = new PrismaPg(pool);
 
 export const prisma = globalForPrisma.prisma ?? new PrismaClient({ adapter });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-  globalForPrisma.pgPool = pool;
-}
+globalForPrisma.prisma = prisma;
+globalForPrisma.pgPool = pool;

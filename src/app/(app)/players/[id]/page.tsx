@@ -1,3 +1,4 @@
+import { getSupplementalKtc, supplementalKtc } from "@/lib/supplementalKtc";
 import { getVerifiedKtcRange, verifiedKtcArchive } from "@/lib/verifiedKtc";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -78,6 +79,8 @@ export default async function PlayerDetailPage({ params }: { params: Promise<{ i
   const latest = market.currentValue;
   const archiveChart = verifiedKtcArchive.players[player.sleeperId];
   const archiveRange = archiveChart ? getVerifiedKtcRange(archiveChart.rows) : null;
+  const recoveredBoards = getSupplementalKtc(player.sleeperId, player.ktcId);
+  const recoveredRange = recoveredBoards ? getVerifiedKtcRange(recoveredBoards.rows.map(([date, value]) => [date, value] as const)) : null;
   const quoteLabel = (quote: { observedAt: Date; value: number } | null) =>
     quote ? `${formatPoints(quote.value)} · ${formatDateTimeEastern(quote.observedAt.toISOString())}` : "Unavailable";
 
@@ -127,6 +130,14 @@ export default async function PlayerDetailPage({ params }: { params: Promise<{ i
         <div><dt>From chart low</dt><dd>{formatPercent(current && latest !== null ? (latest / archiveRange.low[1] - 1) * 100 : null)}</dd></div>
       </dl>
       <p className="mt-3 text-xs text-neutral-400">{archiveRange.count.toLocaleString()} observations · <a className="underline" href={archiveChart.url}>Source chart</a> · <a className="underline" href={`/api/audit/league-history?version=${verifiedKtcArchive.version}&table=player-prices&player=${player.sleeperId}`}>Download dated prices</a></p>
+    </section> : null}
+    {recoveredBoards && recoveredRange ? <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
+      <SectionHeader title="Recovered KTC boards" description="Independent archives of past Superflex rankings, shown at board-date precision." />
+      <dl className="grid grid-cols-2 gap-3 text-xs">
+        <div><dt>Recovered board high</dt><dd>{formatPoints(recoveredRange.high[1])} · {recoveredRange.high[0]}</dd></div>
+        <div><dt>Recovered board low</dt><dd>{formatPoints(recoveredRange.low[1])} · {recoveredRange.low[0]}</dd></div>
+      </dl>
+      <p className="mt-3 text-xs text-neutral-400">{recoveredBoards.rows.length} archived dates · <a className="underline" href={`/api/audit/player-board-history?version=${supplementalKtc.version}&player=${player.sleeperId}`}>Download dates and sources</a></p>
     </section> : null}
     <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3"><SectionHeader title="KTC history" description="Validated observations only; daily-close view removes duplicate ingestion noise."/><KtcHistoryChart ownership={chartStints} career={[market.recordedHigh, market.recordedLow]} points={quotes.map((observation) => ({ value: observation.value, observedAt: observation.observedAt.toISOString(), validationStatus: observation.validationStatus }))}/></section>
     <div className="grid gap-4 lg:grid-cols-2"><section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3"><SectionHeader title="Observation log" description={`${market.observationCount} distinct validated price states in decision history.`}/><div className="max-h-80 overflow-auto"><table className="w-full text-xs"><tbody>{[...observations].reverse().map((observation) => <tr key={observation.id} className="border-t border-neutral-800"><td className="py-1 text-neutral-400">{formatDateTimeEastern(observation.observedAt.toISOString())}</td><td className="py-1 text-right text-neutral-100">{formatPoints(observation.value)}</td></tr>)}</tbody></table></div></section><section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
