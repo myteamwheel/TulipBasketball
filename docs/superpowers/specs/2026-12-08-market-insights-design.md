@@ -1,0 +1,8 @@
+# Player targets and ownership decisions
+Authorized by the user's proceed instruction to formulate, implement and deploy audit-derived insights.
+
+Build one live Market Insights destination in the existing Next.js app. Combine validated timestamped KTC observations with identity-matched official and corroborated daily archives. Exclude conflicting daily archive values, future dates, mismatched identities, and unverified community candidates. Retain date precision and source links. Current prices must pass existing freshness and review rules.
+
+Deliverables: ranked peak drawdown targets (one year, two years, all recorded history); exact age filters under/over 25 and 27 plus age sort; position, owner, name and points/percentage sorts; recorded lows, rebound from low, peak dates and history coverage; near-peak watchlist; ownership drawdowns and hold durations; lineup starts/points during ownership; league manager comparisons with sample counts; sale quotes against later 30/90 day values with mature-window coverage. Link profiles and trade finder. Explain that hindsight is descriptive, market units do not convert to fantasy points, and depreciated players need research.
+
+Use existing append-only market and ownership captures and scheduled completed-lineup archive, so calculations extend with future refreshes. No schema migration. Existing full-archive endpoint remains unchanged. Alternatives considered: static audit extension (would freeze data), separate new pipeline (duplicates history), chosen live calculations over existing stores (updates with existing collection and preserves provenance). Developer-selected defaults: top 10, all ages, current roster, points lost, one-year window.

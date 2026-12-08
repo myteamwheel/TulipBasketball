@@ -34,7 +34,7 @@ const groups: NavGroup[] = [
   {
     label: "Trade Lab",
     href: "/trade-finder",
-    links: [{ href: "/waivers", label: "Waivers" }],
+    links: [{ href: "/market-insights", label: "Market Insights" }, { href: "/waivers", label: "Waivers" }],
   },
   {
     label: "League",
