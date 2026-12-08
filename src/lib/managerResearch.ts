@@ -45,7 +45,7 @@ async function loadManagerResearch(){
   }
   moves.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
   const players:Record<string,PlayerMeta>={...metadata.players};
-  for(const p of profiles)if(players[p.sleeperId])players[p.sleeperId]={...players[p.sleeperId],birthDate:p.birthDate??players[p.sleeperId].birthDate,college:p.college??players[p.sleeperId].college,draftYear:p.draftYear??players[p.sleeperId].draftYear};
+  for(const p of profiles)if(players[p.sleeperId])players[p.sleeperId]={...players[p.sleeperId],birthDate:p.birthDate??players[p.sleeperId].birthDate,college:players[p.sleeperId].college??p.college,draftYear:p.draftYear??players[p.sleeperId].draftYear};
   for(const [id,p]of Object.entries(history.players))if(!players[id])players[id]={name:p.name,position:p.position,birthDate:null,college:null,draftYear:null};
   const acquisitions=acquisitionEvents(moves,players);
   const weeks:ResearchWeek[]=matchups.weeks.map(w=>({season:w.season,week:w.week,start:w.start,rows:w.rows.map(r=>({owner:owner(w.leagueId,r.roster_id),players:r.players,starters:r.starters,points:r.starters_points}))}));
