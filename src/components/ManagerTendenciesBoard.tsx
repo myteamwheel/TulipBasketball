@@ -18,7 +18,7 @@ export default function ManagerTendenciesBoard({data}:{data:ManagerResearchData}
  const matches=(owner:string,year:string,t=team,y=season)=>(t==='all'||owner===t)&&(y==='all'||year===y);
  function materialize(t='all',y=season):CohortItem[]{
   if(scope==='trades'||scope==='pickups')return data.acquisitions.filter(r=>matches(r.owner,r.season,t,y)&&r.channel===(scope==='trades'?'Trade':'Pickup')).map(r=>({owner:r.owner,player:r.player,season:r.season,at:r.at,weight:1,age:r.age}));
-  if(scope==='drafts')return data.draftSelections.filter(r=>matches(r.owner,r.season,t,y)).map(r=>({...r,weight:1,age:ageOn(player(r.player)?.birthDate??null,new Date(r.at))}));
+  if(scope==='drafts')return data.draftSelections.filter(r=>matches(r.owner,r.season,t,y)).map(r=>({...r,weight:1,age:r.at?ageOn(player(r.player)?.birthDate??null,new Date(r.at)):null}));
   if(scope==='current')return data.currentRoster.filter(r=>t==='all'||r.owner===t).map(r=>({...r,weight:1,age:ageOn(player(r.player)?.birthDate??null,new Date(data.asOf))}));
   const rows=data.rosterPlayers.filter(r=>matches(r.owner,r.season,t,y));
   if(scope==='spots')return rows.filter(r=>r.weeks>0).map(r=>({owner:r.owner,player:r.player,season:r.season,at:r.firstAt,weight:r.weeks,age:r.ageWeeks?r.ageSum/r.ageWeeks:null,ageWeight:r.ageWeeks,youngWeight:r.youngWeeks}));

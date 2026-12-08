@@ -1,3 +1,7 @@
+import type {HistorySeason} from './leagueHistorySource';
+export function draftCohort(seasons:Pick<HistorySeason,'leagueId'|'season'|'drafts'>[],owner:(league:string,roster:number)=>string,dates:Record<string,string|null>){
+ return seasons.flatMap(s=>s.drafts.filter(d=>d.completed).flatMap(d=>d.picks.filter(p=>Number.isInteger(p.rosterId)&&p.rosterId>0).map(p=>({owner:owner(s.leagueId,p.rosterId),player:p.playerId,season:s.season,at:dates[d.id]??null,draft:d.id,round:p.round}))));
+}
 export type RosterRecord={owner:string;player:string;season:string;firstAt:string|null;weeks:number;starts:number;points:number;ageSum:number;ageWeeks:number;youngWeeks:number};
 export type CohortItem={owner:string;player:string;season:string;at:string|null;weight:number;age:number|null;ageWeight?:number;youngWeight?:number};
 export function uniqueCohort(items:CohortItem[],byOwner=false):CohortItem[]{
