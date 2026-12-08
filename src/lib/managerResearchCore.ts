@@ -1,5 +1,5 @@
 import {ageOn, DAY, ownedQuotes, type HistoryQuote} from './marketInsightsCore';
-export type PlayerMeta={name:string;position:string;birthDate:string|null;college:string|null;draftYear:number|null};
+export type PlayerMeta={name:string;position:string;birthDate:string|null;college:string|null;draftYear:number|null;entryYear?:number|null;conferenceEntry?:{conference:string;division:string};conferenceCurrent?:{conference:string;division:string}};
 export type ResearchPick={season:string;round:number;original:number;from:string;to:string;own:boolean};
 export type ResearchMove={id:string;at:number;season:string;leagueId:string;type:string;adds:Record<string,string>;drops:Record<string,string>;picks:ResearchPick[]};
 export type ResearchWeek={season:string;week:number;start:number;rows:{owner:string;players:string[]|null;starters:string[]|null;points:number[]|null}[]};

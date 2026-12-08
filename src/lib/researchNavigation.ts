@@ -11,6 +11,7 @@ export const primaryNavigation = [
   {href:'/pick-trade-outcomes',label:'Pick Trade Outcomes'},
 ];
 export const researchNavigation = [
+  {href:'/help',label:'Metric Definitions & Page Reading Guide',description:'Understand the calculations and find the right page for each question.'},
   {href:'/league',label:'League Rosters & Power Rankings',description:'Compare every team’s roster, value and positional strength.'},
   {href:'/players',label:'All Rostered Players & Market Values',description:'Search league players, owners, values and market signals.'},
   {href:'/transactions',label:'League Trades, Waivers & Transactions',description:'Browse the chronological record of completed league moves.'},

@@ -138,7 +138,7 @@ export default async function ForecastPage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-xl font-semibold text-neutral-100 sm:text-2xl">
-              Prediction Center
+              Player Outlook & Market Comparisons
             </h1>
             <p className="mt-1 max-w-3xl text-sm leading-5 text-neutral-500">
               Player research for weekly decisions and dynasty value. Open a
@@ -170,8 +170,8 @@ export default async function ForecastPage() {
       <p className="text-xs text-neutral-400">Current or prior-season production: {productionCovered}/{rows.length} valued players. Current-week role evidence is required for lineup advice.</p>
       <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
         <SectionHeader
-          title="This week’s usable signal"
-          description={`Forecast accountability has a recorded status for ${(accountabilityCoverage * 100).toFixed(0)}% of rostered QB/RB/WR/TE players. Team Outlook separately evaluates its usable weekly model coverage.`}
+          title="This week’s forecast status"
+          description={`${(accountabilityCoverage * 100).toFixed(0)}% of rostered QB/RB/WR/TE players have a forecast status. The counts below separate upcoming games, locked forecasts, completed results and withheld forecasts.`}
         />
         <div className="grid gap-2 sm:grid-cols-5">
           <div className="rounded-md bg-neutral-950 p-2.5">
@@ -232,8 +232,8 @@ export default async function ForecastPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
           <SectionHeader
-            title="Largest live-role model disagreements"
-            description="Decision-grade review flags where recent football evidence and the current dynasty market disagree most among players with current-week role evidence. Saved pregame forecasts remain eligible after a game finishes; they are not automatic buy or sell signals."
+            title="Where the model and market disagree most"
+            description="Compare model value with current KTC for players with enough recent production and a current-week role. A positive gap means the model values the player more highly than the market."
           />
           <div className="space-y-2">
             {modelGaps.length ? (
@@ -269,8 +269,8 @@ export default async function ForecastPage() {
         </section>
         <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
           <SectionHeader
-            title="Recent production leaders with current-week role evidence"
-            description="The strongest recent regular-season fantasy production among players with a decision-grade sample and current-week role evidence, including saved pregame forecasts after a game finishes. This is descriptive football evidence, not a dynasty ranking."
+            title="Recent scoring leaders"
+            description="Ranked by recent regular-season fantasy points per game, among players with enough games and a current-week role. Read opportunity per game beside scoring to understand what supported the production."
           />
           <div className="space-y-2">
             {productionLeaders.length ? (
@@ -307,8 +307,8 @@ export default async function ForecastPage() {
       </div>
       <section>
         <SectionHeader
-          title="Predictive player board"
-          description="An evidence-first dynasty board. KTC and trusted market values stay visible beside recent NFL production, opportunity, model fair value and current-week role evidence. A completed game keeps its saved pregame forecast here for dynasty context, while the weekly page moves it to accuracy history. Missing football data remains unknown rather than negative evidence."
+          title="Player value, production & role"
+          description="Compare current market price, model value, recent scoring, opportunity and weekly role in one table. Open a player to inspect the inputs and the reason for a value gap."
         />
         <PredictiveBoard rows={rows} />
       </section>

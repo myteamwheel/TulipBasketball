@@ -141,7 +141,7 @@ export default async function TeamOutlookPage() {
       </div>
 
       <section className="space-y-3">
-        <SectionHeader title="Your outlook and league forecast" description="Your team appears first. The other teams follow in projected power-rank order; all 12 remain visible." />
+        <SectionHeader title="Your outlook and league forecast" description="Your team appears first, followed by projected league strength. Compare the forecast with the roster’s age and positional depth." />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {teams
             .filter((team) => team.simulation)
@@ -180,7 +180,7 @@ export default async function TeamOutlookPage() {
       </section>
 
       <section id="roster-strengths" className="space-y-3 scroll-mt-32">
-        <SectionHeader title="Roster strengths, needs, and surplus" description="Open a team to see its full roster and the evidence behind each position label. This is a decision aid, not an automatic trade instruction." />
+        <SectionHeader title="Roster strengths, needs, and surplus" description="Open a team to see the starters, backups and age profile behind each strength, need or surplus label." />
         <p className="rounded-md bg-neutral-900 px-3 py-2 text-xs leading-5 text-neutral-500">
           Position need = fewer than the depth target or starter-market capital in the bottom third of comparable teams. Surplus = starter-market capital in the top third plus at least one player above the depth target. Depth targets are QB 3, RB 4, WR 5, TE 3 start-eligible players. Starter capital uses fresh KTC values for the top QB 2 / RB 3 / WR 4 / TE 2 assets. Positions without enough fresh values remain unranked, never treated as zero.
         </p>
