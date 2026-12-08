@@ -1,3 +1,4 @@
+import { supplementalKtc } from "@/lib/supplementalKtc";
 import Link from "next/link";
 import { FROZEN_TABLES, frozenRows, leagueAudit, rollingLast15, type Cell } from "@/lib/leagueAssetAudit";
 import { getLeagueHistory } from "@/lib/leagueHistory";
@@ -73,6 +74,7 @@ export default async function LeagueAssetAuditPage({ searchParams }: { searchPar
     <div className="flex flex-wrap gap-4 text-xs">
       {source ? <a className="underline" href={download(table, !live && table !== "opportunities")}>Download this table</a> : null}
       <a className="underline" href={download("player-prices")}>Verified player quotes</a>
+      <a className="underline" href={`/api/audit/player-board-history?version=${supplementalKtc.version}`}>Recovered KTC boards</a>
       <a className="underline" href={download("pick-prices")}>Verified pick quotes</a>
       <a className="underline" href={download("archive-extremes")}>Chart highs and lows</a>
       <Link className="underline" href="/data-export">Dashboard export</Link>

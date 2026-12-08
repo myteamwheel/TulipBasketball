@@ -19,3 +19,9 @@ test("verified archive identifies providers and preserves both ownership and sou
   assert.ok(range && range.low[0] < "2026-12-07");
   assert.equal(getVerifiedKtcRange([]), null);
 });
+
+test("an ambiguous prior day falls back to the next earlier unambiguous day within seven days", () => {
+  const quote = priorVerifiedKtcPick("2029", 4, new Date("2026-11-20T20:10:36.507Z"));
+  assert.equal(quote?.date, "2026-11-18");
+  assert.equal(quote?.value, 1421);
+});

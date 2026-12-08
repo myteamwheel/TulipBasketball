@@ -1,3 +1,4 @@
+import { retryDatabasePressure } from "@/lib/databasePressure";
 import { recordDataHealth } from "@/lib/dataHealth";
 import { preserveTradePrices } from "@/lib/preserveTradePrices";
 import { syncLeagueHistory } from "@/lib/leagueHistory";
@@ -572,7 +573,7 @@ async function executeRefresh(runId: string) {
 
   // Persist the completed inputs before taking the immutable audit snapshot.
   await prisma.refreshRun.update({ where: { id: runId }, data: { status, finishedAt: new Date(), sleeperSyncOk, ktcSyncOk, summary: JSON.stringify(summary) } });
-  try { await recordDataHealth(); }
+  try { await retryDatabasePressure(recordDataHealth); }
   catch (error) { errors.push({ source: "integrity_check", message: error instanceof Error ? error.message : String(error) }); }
   try { await preserveTradePrices(); }
   catch (error) { errors.push({ source: "trade_price_preservation", message: error instanceof Error ? error.message : String(error) }); }

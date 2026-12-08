@@ -1,3 +1,4 @@
+import { priorSupplementalKtc } from "@/lib/supplementalKtc";
 import { priorVerifiedKtcPick, priorVerifiedKtcPlayer } from "@/lib/verifiedKtc";
 import { getDataHealth } from "@/lib/dataHealth";
 import { verifiedRetirement } from "@/lib/verifiedRetirements";
@@ -105,7 +106,7 @@ export default async function TransactionsPage({ searchParams, review = false }:
       })
     : [];
   const sleeperIds = [...new Set([...transactions.flatMap((tx) => [...Object.keys(record(tx.adds)), ...Object.keys(record(tx.drops))]), ...history.seasons.flatMap(s => s.drafts.flatMap(d => d.picks.map(p => p.playerId)))])];
-  const players = await prisma.player.findMany({ where: { sleeperId: { in: sleeperIds } }, select: { id: true, sleeperId: true, fullName: true, position: true, nflTeam: true } });
+  const players = await prisma.player.findMany({ where: { sleeperId: { in: sleeperIds } }, select: { id: true, sleeperId: true, ktcId: true, fullName: true, position: true, nflTeam: true } });
   const [series, currentMarket] = await Promise.all([getObservationSeries(players.map((p) => p.id)), computeMarketDataForPlayers(players.map((p) => p.id))]);
   const draftQuotes = recentDraftTradeQuotes([...draftArchive.picks, ...profileArchive.quotes], new Date());
   const profileHistory = new Map(profileArchive.quotes.map(quote => [quote.playerId, quote]));
@@ -125,6 +126,7 @@ export default async function TransactionsPage({ searchParams, review = false }:
     const profile = profileHistory.get(sleeperId);
     const daily = priorVerifiedKtcPlayer(sleeperId, date) ?? recovered.prices[activeTransactionId]?.["player:" + sleeperId] ??
       (profile ? priorDayPrice(profile.history, date.getTime(), [profile.profile]) : null) ??
+      priorSupplementalKtc(sleeperId, date, player?.ktcId) ??
       expertEstimates.prices[activeTransactionId]?.["player:" + sleeperId];
     const archiveQuote = draftQuotes.get(sleeperId);
     if (!player) return { id: `player:${sleeperId}`, sleeperId, playerId: null, label: history.players[sleeperId] ? `${history.players[sleeperId].name} (${history.players[sleeperId].position})` : `Sleeper player ${sleeperId}`, assetType: "player", atTradeValue: daily?.value ?? null, historicalDaily: daily, currentValue: archiveQuote?.value ?? (retiredSource ? 0 : null), currentValueIsRetired: !archiveQuote && !!retiredSource, retiredSource: !archiveQuote ? retiredSource : undefined, currentDailyDate: archiveQuote?.date ?? null, currentObservedAt: null, atMoveObservedAt: null, atMoveTiming: null };
@@ -133,7 +135,7 @@ export default async function TransactionsPage({ searchParams, review = false }:
       date,
       (observation) => observation.validationStatus === "VALID",
     );
-    const chosenMove = atMove?.timing === "NEXT_DAY_APPROXIMATION" && daily?.method === "ARCHIVED_KTC_PRE_TRADE" ? null : atMove;
+    const chosenMove = atMove?.timing === "NEXT_DAY_APPROXIMATION" && (daily?.method === "ARCHIVED_KTC_PRE_TRADE" || daily?.method === "SUPPLEMENTAL_KTC_BOARD") ? null : atMove;
     const market = currentMarket.get(player.id);
     const fallback = (!market || market.isStale || market.currentValue === null) ? archiveQuote : undefined;
     const frozen = frozenPrices.get(activeTransactionId)?.[player.id];

@@ -13,17 +13,19 @@ function priorChartQuote(chart: Chart | undefined, date: Date, method: DailyTrad
   if (!chart || !Number.isFinite(+date)) return null;
   const tradeDay = eastern.format(date);
   const oldestDay = new Date(Date.parse(tradeDay) - 7 * DAY).toISOString().slice(0, 10);
-  let day: string | undefined;
-  let price: number | undefined;
-  for (let i = chart.rows.length - 1; i >= 0; i--) {
-    const [observationDay, value] = chart.rows[i];
-    if (observationDay >= tradeDay) continue;
-    if (observationDay < oldestDay || (day !== undefined && day !== observationDay)) break;
-    if (price !== undefined && price !== value) return null;
-    day = observationDay;
-    price = value;
+  let index = chart.rows.length - 1;
+  while (index >= 0) {
+    const [day, price] = chart.rows[index--];
+    if (day >= tradeDay) continue;
+    if (day < oldestDay) break;
+    let conflict = false;
+    while (index >= 0 && chart.rows[index][0] === day) {
+      if (chart.rows[index][1] !== price) conflict = true;
+      index--;
+    }
+    if (!conflict) return { value: price, date: day, sourceUrls: [chart.url], method };
   }
-  return day && price !== undefined ? { value: price, date: day, sourceUrls: [chart.url], method } : null;
+  return null;
 }
 
 export function priorVerifiedKtcPlayer(sleeperId: string, date: Date) {

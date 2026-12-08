@@ -4,7 +4,7 @@ import { SLEEPER_LEAGUE_ID, MARKET_SOURCE_MAX_AGE_MS } from './config';
 import { getLatestMarketSourceStatuses } from './marketSources';
 import { getLeagueHistory, ensureTradeHistoryStorage } from './leagueHistory';
 import { integrityAlerts, tradeTransferIsValid } from './dataIntegrity';
-export const getDataHealth = cache(async () => {
+async function loadDataHealth() {
   const [sync, owners, prices, sources, history, currentTrades] = await Promise.all([
     prisma.refreshRun.findFirst({ where: { league: { sleeperId: SLEEPER_LEAGUE_ID }, sleeperSyncOk: true, finishedAt: { not: null } }, orderBy: { startedAt: 'desc' }, select: { id: true, finishedAt: true } }),
     prisma.ownershipInterval.findMany({ where: { validTo: null, manager: { isActive: true, league: { sleeperId: SLEEPER_LEAGUE_ID } } }, select: { playerId: true } }),
@@ -27,9 +27,10 @@ export const getDataHealth = cache(async () => {
   for (const key of ['KTC', 'DYNASTY_DEALER'] as const) if (sources[key].stale) alerts.push({ code: 'STALE_SOURCE_' + key, severity: key === 'KTC' ? 'error' : 'warning', message: key + ' is stale or unavailable; excluded from fresh decisions.' });
   if (!history.chainComplete) alerts.push({ code: 'PARTIAL_HISTORY', severity: 'warning', message: 'Some linked seasons have incomplete transaction coverage.' });
   return { checkedAt: new Date().toISOString(), syncId: sync?.id ?? null, lastSync: sync?.finishedAt?.toISOString() ?? null, marketAt: prices[0]?.observedAt.toISOString() ?? null, rostered: uniqueOwners.size, currentCoverage, priorCoverage, invalidTrades, duplicatePlayers: owners.length - uniqueOwners.size, alerts, historyCheckedAt: history.checkedAt, historySeasons: history.seasons.length, historyTrades: ledger.size };
-});
+}
+export const getDataHealth = cache(loadDataHealth);
 export async function recordDataHealth() {
-  const health = await getDataHealth();
+  const health = await loadDataHealth();
   await ensureTradeHistoryStorage();
   await prisma.$executeRaw`INSERT INTO "TradeHistoryArchive" (id, body) VALUES (${'health:' + (health.syncId ?? health.checkedAt)}, ${JSON.stringify(health)}::jsonb) ON CONFLICT (id) DO NOTHING`;
   if (health.alerts.some(a => a.severity === 'error')) console.error('Dashboard integrity checks:', JSON.stringify(health.alerts));
