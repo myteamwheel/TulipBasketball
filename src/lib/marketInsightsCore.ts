@@ -59,3 +59,9 @@ export function saleFollowup(quotes: HistoryQuote[], soldAt: number, horizon: nu
 export function ownedQuotes(quotes: HistoryQuote[], start: number, end: number) {
   return quotes.filter(q => Date.parse(q.at) >= start && (q.daily ? Date.parse(q.at.slice(0,10))+DAY : Date.parse(q.at)) < end);
 }
+/** Legacy replay baselines do not establish acquisition. Use completion or first actual capture. */
+export function supportedOwnershipStart(validFrom: number, createdAt: number, firstCapture: number|null, completedAcquisition: number|null) {
+  if(completedAcquisition!==null && Number.isFinite(completedAcquisition))return {at:completedAcquisition,basis:'Verified acquisition'};
+  const capture=firstCapture!==null && firstCapture>=validFrom ? firstCapture : createdAt;
+  return {at:Math.max(validFrom,capture),basis:'First recorded ownership'};
+}
