@@ -43,6 +43,6 @@ The route guides do not change established trade, pick-outcome, draft-grade or f
 
 ## Source and validation
 
-SportsDataverse school-season membership and alias release tables are credited in the interface and archive (CC BY 4.0). Entry season uses verified NFL rookie/entry metadata, falling back to verified draft year. No nearby conference year is guessed when the exact season is absent. Final listed college is distinct from a complete transfer history.
+SportsDataverse school-season membership and alias release tables are credited in the interface and archive (CC BY 4.0). Entry season uses nflverse rookie/draft metadata or Sleeper's explicit rookie year. Normalized GSIS/ESPN identities and exact name/birth-date matches resolve cross-provider gaps; stale IDs cannot attach a differently named player. The refreshed archive resolves entry years for 933 of 941 player identities. No nearby conference year is guessed when the exact season is absent. Final listed college is distinct from a complete transfer history.
 
 Validation covers historical realignment, named FCS membership and FCS-to-FBS transitions, lower-division missing seasons, unique versus weekly denominators, unknown percentage totals, previous-year returns and route/definition coverage. Deployment checks include full library tests, lint, typecheck, production build, live API distributions and desktop/mobile interaction.
