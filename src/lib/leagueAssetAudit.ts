@@ -67,7 +67,7 @@ export function rollingLast15(history: LeagueHistory, rosterIds = [1, 10, 11]): 
   }).slice(0, 15).map((row, i) => ({ rank: i + 1, ...row })));
 }
 
-export function encodeAuditCsv(rows: AuditRow[]): string {
+function* auditCsvLines(rows: AuditRow[]): Generator<string> {
   const columns = [...new Set(rows.flatMap(row => Object.keys(row)))];
   const cell = (value: Cell | undefined) => {
     if (value === undefined || value === null || value === "") return "";
@@ -75,5 +75,30 @@ export function encodeAuditCsv(rows: AuditRow[]): string {
     const safe = typeof value === "string" && /^[\s\uFEFF]*[=+@-]/.test(text) ? "'" + text : text;
     return '"' + safe.replaceAll('"', '""') + '"';
   };
-  return [columns.map(cell).join(","), ...rows.map(row => columns.map(c => cell(row[c])).join(","))].join("\r\n") + "\r\n";
+  yield columns.map(cell).join(",") + "\r\n";
+  for (const row of rows) yield columns.map(c => cell(row[c])).join(",") + "\r\n";
+}
+
+export function encodeAuditCsv(rows: AuditRow[]): string {
+  return [...auditCsvLines(rows)].join("");
+}
+
+export function streamAuditCsv(rows: AuditRow[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const lines = auditCsvLines(rows);
+  return new ReadableStream({
+    pull(controller) {
+      let block = "";
+      while (block.length < 64 * 1024) {
+        const line = lines.next();
+        if (line.done) {
+          if (block) controller.enqueue(encoder.encode(block));
+          controller.close();
+          return;
+        }
+        block += line.value;
+      }
+      controller.enqueue(encoder.encode(block));
+    },
+  });
 }

@@ -1,6 +1,6 @@
 import { getAuditSnapshot } from "@/lib/audit";
 import { AuditNotFoundError, isAuditSelector } from "@/lib/auditSelection";
-import { encodeAuditCsv, frozenRows, leagueAudit, rollingLast15, type AuditRow } from "@/lib/leagueAssetAudit";
+import { streamAuditCsv, frozenRows, leagueAudit, rollingLast15, type AuditRow } from "@/lib/leagueAssetAudit";
 import { getLeagueHistory } from "@/lib/leagueHistory";
 import { getVerifiedKtcRange, verifiedKtcArchive } from "@/lib/verifiedKtc";
 
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
   if (!rows) return new Response("Unknown audit table", { status: 404 });
   const isLive = table === "rolling-last-15" || table === "opportunities" || isSnapshot;
   const label = isLive ? "rolling" : leagueAudit.version;
-  return new Response(encodeAuditCsv(rows), {
+  return new Response(streamAuditCsv(rows), {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${label}-${table}.csv"`,
       "Cache-Control": isLive ? "no-store" : "public, max-age=86400, immutable" },
   });

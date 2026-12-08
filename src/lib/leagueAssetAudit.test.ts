@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeAuditCsv, frozenRows, rollingLast15 } from "./leagueAssetAudit";
+import { encodeAuditCsv, frozenRows, rollingLast15, streamAuditCsv } from "./leagueAssetAudit";
 import type { LeagueHistory } from "./leagueHistorySource";
 import type { SleeperTransaction } from "./sleeper";
 
@@ -25,4 +25,10 @@ test("frozen reports are separately selectable and CSV text cannot become a form
   assert.equal(frozenRows("frozen-last-15")?.length, 45);
   assert.equal(frozenRows("constructor"), null);
   assert.match(encodeAuditCsv([{ note: '=x("quoted")', value: -5 }]), /"'=x\(""quoted""\)","-5"/);
+});
+
+
+test("large CSV streams preserve every asset row and proper escaping", async () => {
+  const rows = Array.from({ length: 10_000 }, (_, i) => ({ id: i, label: 'Roster "A"', quote: 3457 }));
+  assert.equal(await new Response(streamAuditCsv(rows)).text(), encodeAuditCsv(rows));
 });
