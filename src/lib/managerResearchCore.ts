@@ -58,7 +58,7 @@ export function buildPickStudy(moves:ResearchMove[],weeks:ResearchWeek[],calenda
         const disposal=ordered.find(tx=>tx.at>m.at&&tx.at<horizon&&tx.drops[pid]===owner&&tx.adds[pid]!==owner);
         const end=disposal?.at??horizon;
         if(disposal)disposedCount++;
-        endReasons.push(disposal?`${pid}: ${disposal.type} on ${new Date(end).toISOString().slice(0,10)}`:`${pid}: held through observation horizon`);
+        endReasons.push(disposal?`${pid}: ${disposal.type} on ${new Date(end).toISOString().slice(0,10)}`:`${pid}: no recorded disposal before observation horizon`);
         const relevant=calendar.filter(w=>w.start>m.at&&w.start<end);
         for(const cw of relevant){expectedWeeks++;
           const w=weeks.find(w=>w.season===cw.season&&w.week===cw.week);
