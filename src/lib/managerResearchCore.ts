@@ -51,7 +51,7 @@ export function buildPickStudy(moves:ResearchMove[],weeks:ResearchWeek[],calenda
       const incomingPicks=m.picks.some(p=>p.to===owner&&p.from!==owner);
       const costQuotes=sent.map(id=>quotes.asset(id,m.at));
       const cost=costQuotes.every(q=>q!==null)?costQuotes.reduce((a,q)=>a+q!.value,0):null;
-      const horizon=horizonDays===null?now:Math.min(now,m.at+horizonDays*DAY);let disposedCount=0;let starts=0,points=0,coveredWeeks=0,expectedWeeks=0,appreciatedPlayers=0,marketObserved=0,flipReturn=0,flipCount=0,flipUnknown=0;
+      const horizon=horizonDays===null?now:Math.min(now,m.at+horizonDays*DAY);let disposedCount=0;let positiveStarts=0;let starts=0,points=0,coveredWeeks=0,expectedWeeks=0,appreciatedPlayers=0,marketObserved=0,flipReturn=0,flipCount=0,flipUnknown=0;
       const endReasons:string[]=[];
       const resaleEvidence:PickStudyRow['resaleEvidence']=[];
       for(const pid of received){
@@ -65,7 +65,7 @@ export function buildPickStudy(moves:ResearchMove[],weeks:ResearchWeek[],calenda
           const r=w?.rows.find(r=>r.owner===owner);
           if(!r?.players||!r.starters||!r.points||r.starters.length!==r.points.length||!r.players.includes(pid))continue;
           const i=r.starters.indexOf(pid);if(i>=0&&!Number.isFinite(r.points[i]))continue;
-          coveredWeeks++;if(i>=0){starts++;points+=r.points[i];}
+          coveredWeeks++;if(i>=0){starts++;points+=r.points[i];if(r.points[i]>0)positiveStarts++;}
         }
         const baseline=quotes.asset('player:'+pid,m.at);
         const owned=ownedQuotes(quotes.player(pid),m.at,end);
@@ -83,7 +83,7 @@ export function buildPickStudy(moves:ResearchMove[],weeks:ResearchWeek[],calenda
       }
       const mature=horizonDays===null?disposedCount===received.length:now>=m.at+horizonDays*DAY;
       const lineupComplete=coveredWeeks===expectedWeeks;
-      const anyUse=points>0?true:mature&&lineupComplete?false:null;
+      const anyUse=positiveStarts>0?true:mature&&lineupComplete?false:null;
       const meaningful=points>=100||starts>=8?true:mature&&lineupComplete?false:null;
       // A sparse series can prove a spike happened, but cannot prove it never happened.
       const appreciation=appreciatedPlayers>0?true:mature&&marketObserved===received.length?false:null;

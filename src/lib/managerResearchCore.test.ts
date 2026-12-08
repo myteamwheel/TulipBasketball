@@ -57,3 +57,8 @@ test('entire first ownership captures development after year one and keeps ongoi
  assert.equal(year.points,0);assert.equal(tenure.points,15);assert.equal(tenure.mature,true);
  const open=buildPickStudy([move('t')],[later],calendar,quotes,at+700*DAY,null)[0];assert.equal(open.mature,false);assert.equal(open.anyUse,true);
 });
+test('ever scored is true after a positive start even when later negative scores erase the net points',()=>{
+ const negative={...week,week:2,start:week.start+7*DAY,rows:[{...week.rows[0],points:[-20]}]};
+ const [row]=buildPickStudy([move('t')],[week,negative],[cw,{...cw,week:2,start:negative.start}],quotes,at+400*DAY);
+ assert.equal(row.points,-5);assert.equal(row.anyUse,true);
+});
