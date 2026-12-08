@@ -44,9 +44,9 @@ export function windowRange(quotes: HistoryQuote[], now: Date, window: InsightWi
     dropPercent: current === null ? null : Math.max(0, (high.value-current)/high.value*100),
     rebound: current === null ? null : current-low.value };
 }
-/** A daily close is only eligible when its entire UTC day precedes the boundary. */
+/** Wait through Eastern midnight (05:00 UTC); this is conservative during daylight time. */
 export function priorInsightQuote(quotes: HistoryQuote[], at: number, maxDays=7) {
-  return quotes.filter(q => (q.daily ? Date.parse(q.at.slice(0,10)) + DAY : Date.parse(q.at)) <= at && at-Date.parse(q.at) <= maxDays*DAY).at(-1) ?? null;
+  return quotes.filter(q => (q.daily ? Date.parse(q.at.slice(0,10)) + DAY + 5*3600000 : Date.parse(q.at)) <= at && at-Date.parse(q.at) <= maxDays*DAY).at(-1) ?? null;
 }
 export function saleFollowup(quotes: HistoryQuote[], soldAt: number, horizon: number, now: Date) {
   const target = soldAt + horizon*DAY;
@@ -57,5 +57,11 @@ export function saleFollowup(quotes: HistoryQuote[], soldAt: number, horizon: nu
   return { sale, later, change: later.value-sale.value };
 }
 export function ownedQuotes(quotes: HistoryQuote[], start: number, end: number) {
-  return quotes.filter(q => Date.parse(q.at) >= start && (q.daily ? Date.parse(q.at.slice(0,10))+DAY : Date.parse(q.at)) < end);
+  return quotes.filter(q => Date.parse(q.at) >= start && (q.daily ? Date.parse(q.at.slice(0,10))+DAY+5*3600000 : Date.parse(q.at)) < end);
+}
+/** Legacy replay baselines do not establish acquisition. Use completion or first actual capture. */
+export function supportedOwnershipStart(validFrom: number, createdAt: number, firstCapture: number|null, completedAcquisition: number|null) {
+  if(completedAcquisition!==null && Number.isFinite(completedAcquisition))return {at:completedAcquisition,basis:'Verified acquisition'};
+  const capture=firstCapture!==null && firstCapture>=validFrom ? firstCapture : createdAt;
+  return {at:Math.max(validFrom,capture),basis:'First recorded ownership'};
 }

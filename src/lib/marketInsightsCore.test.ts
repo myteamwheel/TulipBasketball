@@ -31,3 +31,16 @@ test('daily closes cannot be attributed to partial ownership days', () => {
   const start=Date.parse('2026-11-01T12:00:00Z'),end=start+2*DAY;
   assert.deepEqual(ownedQuotes([q('2026-11-01',1000),q('2026-11-02',2000),q('2026-11-03',3000)],start,end).map(x=>x.value),[2000]);
 });
+test('synthetic January ownership is bounded by capture; completed acquisition can establish earlier ownership', async () => {
+  const {supportedOwnershipStart}=await import('./marketInsightsCore');
+  const baseline=Date.parse('2026-01-01'),created=Date.parse('2026-09-20'),capture=Date.parse('2026-08-13'),acquired=Date.parse('2026-05-31');
+  assert.equal(supportedOwnershipStart(baseline,created,capture,null).at,capture);
+  assert.equal(supportedOwnershipStart(baseline,created,null,null).at,created);
+  assert.equal(supportedOwnershipStart(baseline,created,capture,acquired).at,acquired);
+});
+test('a daily close is withheld around UTC midnight until the Eastern day has ended', async () => {
+  const {priorInsightQuote}=await import('./marketInsightsCore');
+  const rows=[q('2026-10-31',5000)];
+  assert.equal(priorInsightQuote(rows,Date.parse('2026-11-01T02:00:00Z')),null);
+  assert.equal(priorInsightQuote(rows,Date.parse('2026-11-01T06:00:00Z'))?.value,5000);
+});
