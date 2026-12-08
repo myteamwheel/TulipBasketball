@@ -1,0 +1,25 @@
+export const primaryNavigation = [
+  {href:'/',label:'My Roster'},
+  {href:'/trade-review',label:'Trade Results'},
+  {href:'/trade-finder',label:'Find Trades'},
+  {href:'/market-insights',label:'Market Insights'},
+  {href:'/projections',label:'Weekly Projections'},
+  {href:'/waivers',label:'Waiver Targets'},
+  {href:'/team-outlook',label:'Team Outlook'},
+  {href:'/draft-grades',label:'Draft Results'},
+  {href:'/manager-tendencies',label:'Manager Tendencies'},
+  {href:'/pick-trade-outcomes',label:'Pick Trade Outcomes'},
+];
+export const researchNavigation = [
+  {href:'/league',label:'League Rosters & Power Rankings',description:'Compare every team’s roster, value and positional strength.'},
+  {href:'/players',label:'All Rostered Players & Market Values',description:'Search league players, owners, values and market signals.'},
+  {href:'/transactions',label:'League Trades, Waivers & Transactions',description:'Browse the chronological record of completed league moves.'},
+  {href:'/team-outlook/trade-impact',label:'Trades & Starting Lineup Impact',description:'See how trades changed roster strength and lineup options.'},
+  {href:'/forecast',label:'Player Forecasts & Dynasty Outlook',description:'Explore player forecasts and longer-term dynasty expectations.'},
+  {href:'/audit',label:'Team Value History & Daily Audit',description:'Review dated team capital, lineup value and validated snapshots.'},
+  {href:'/audit/report',label:'Complete League Research Report',description:'Read the detailed source-backed historical league analysis.'},
+  {href:'/audit/league',label:'Historical Ownership & Asset Audit',description:'Trace assets, ownership periods and historical valuation coverage.'},
+  {href:'/refresh-history',label:'Daily Data Refresh Results',description:'Check scheduled refresh runs, coverage and any failures.'},
+  {href:'/settings',label:'Data Sources, Mapping & Health',description:'Inspect source availability and unresolved player mappings.'},
+  {href:'/data-export',label:'Download League Data & Reports',description:'Export the recorded league data for your own analysis.'},
+];
