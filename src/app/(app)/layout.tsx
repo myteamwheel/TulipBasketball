@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import PageReadingGuide from "@/components/PageReadingGuide";
 import TopNav from "@/components/TopNav";
 import ThemeToggle from "@/components/ThemeToggle";
 import MotionToggle from "@/components/MotionToggle";
@@ -20,7 +21,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <div className="border-t border-neutral-900/90"><TopNav /></div>
         </div>
       </header>
-      <main className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-6">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-6"><PageReadingGuide/>{children}</main>
     </div>
   );
 }

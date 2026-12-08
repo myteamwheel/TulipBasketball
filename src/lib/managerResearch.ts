@@ -4,6 +4,10 @@ import {getAllManagers} from './queries';
 import {getLeagueHistory,getFrozenTradePrices} from './leagueHistory';
 import {SLEEPER_LEAGUE_ID,KTC_FORMAT} from './config';
 import {publicTeamName} from './publicIdentity';
+import {collegeBackground,collegeReference} from './collegeConferences';
+import {ageOn} from './marketInsightsCore';
+import type {RosterRecord} from './tendencyMetrics';
+import draftSelections from '@/data/draft-selections.json';
 import {tradeTransferIsValid} from './dataIntegrity';
 import {mergeInsightHistory,priorInsightQuote,type HistoryQuote} from './marketInsightsCore';
 import {verifiedKtcArchive} from './verifiedKtc';
@@ -19,12 +23,13 @@ export type RosterMix={owner:string;season:string;weeks:number;total:number;posi
 export type ManagerResearchData=Awaited<ReturnType<typeof loadManagerResearch>>;
 async function loadManagerResearch(){
   const now=new Date();
-  const [history,managers,stored,dbPlayers,profiles,frozenPrices]=await Promise.all([
+  const [history,managers,stored,dbPlayers,profiles,frozenPrices,currentEntries]=await Promise.all([
     getLeagueHistory(),getAllManagers(),
     prisma.transaction.findMany({where:{league:{sleeperId:SLEEPER_LEAGUE_ID},status:'complete'},select:{id:true,sleeperTransactionId:true,rawPayload:true}}),
     prisma.player.findMany({select:{id:true,sleeperId:true,ktcId:true,fullName:true,position:true}}),
     prisma.$queryRaw<{sleeperId:string;birthDate:string|null;college:string|null;draftYear:number|null}[]>`SELECT "sleeperId","birthDate",college,"draftYear" FROM "PlayerFootballProfile"`.catch(()=>[]),
     getFrozenTradePrices(),
+    prisma.ownershipInterval.findMany({where:{validTo:null,manager:{isActive:true,league:{sleeperId:SLEEPER_LEAGUE_ID}}},include:{player:true,manager:true}}),
   ]);
   const owners:Record<string,string>={};
   for(const s of history.seasons)for(const m of s.managers)owners[m.ownerId?'owner:'+m.ownerId:`${s.leagueId}:roster:${m.rosterId}`]=m.name;
@@ -44,11 +49,28 @@ async function loadManagerResearch(){
     moves.push({id:tx.transaction_id,at:tx.status_updated,leagueId,season,type:tx.type,adds:Object.fromEntries(Object.entries(tx.adds??{}).map(([id,rid])=>[id,owner(leagueId,rid)])),drops:Object.fromEntries(Object.entries(tx.drops??{}).map(([id,rid])=>[id,owner(leagueId,rid)])),picks});
   }
   moves.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
-  const players:Record<string,PlayerMeta>={...metadata.players};
+  const players:Record<string,PlayerMeta>=Object.fromEntries(Object.entries(metadata.players).map(([id,p])=>[id,{...p}]));
   for(const p of profiles)if(players[p.sleeperId])players[p.sleeperId]={...players[p.sleeperId],birthDate:p.birthDate??players[p.sleeperId].birthDate,college:players[p.sleeperId].college??p.college,draftYear:p.draftYear??players[p.sleeperId].draftYear};
   for(const [id,p]of Object.entries(history.players))if(!players[id])players[id]={name:p.name,position:p.position,birthDate:null,college:null,draftYear:null};
+  for(const e of currentEntries)if(!players[e.player.sleeperId])players[e.player.sleeperId]={name:e.player.fullName,position:e.player.position,birthDate:null,college:null,draftYear:null};
+  for(const p of Object.values(players)){p.conferenceEntry=collegeBackground(p.college,p.entryYear??p.draftYear);p.conferenceCurrent=collegeBackground(p.college,p.entryYear??p.draftYear,'current');}
   const acquisitions=acquisitionEvents(moves,players);
   const weeks:ResearchWeek[]=matchups.weeks.map(w=>({season:w.season,week:w.week,start:w.start,rows:w.rows.map(r=>({owner:owner(w.leagueId,r.roster_id),players:r.players,starters:r.starters,points:r.starters_points}))}));
+  const rosterLedger=new Map<string,RosterRecord>();
+  const remember=(owner:string,player:string,season:string,at:string|null)=>{
+    const key=owner+':'+season+':'+player;const record=rosterLedger.get(key)??{owner,player,season,firstAt:at,weeks:0,starts:0,points:0,ageSum:0,ageWeeks:0,youngWeeks:0};
+    if(at&&(!record.firstAt||at<record.firstAt))record.firstAt=at;rosterLedger.set(key,record);return record;
+  };
+  for(const r of acquisitions)remember(r.owner,r.player,r.season,r.at);
+  const draftRows=draftSelections.picks.filter(p=>p.owner).map(p=>({owner:'owner:'+p.owner,player:p.playerId,season:String(p.year),at:p.start,draft:p.draft,round:p.round}));
+  for(const d of draftRows)remember(d.owner,d.player,d.season,d.at);
+  const currentRoster=[...new Map(currentEntries.map(e=>[e.player.sleeperId,{owner:'owner:'+e.manager.sleeperUserId,player:e.player.sleeperId,season:current?.season??String(now.getUTCFullYear()),at:now.toISOString()}])).values()];
+  for(const r of currentRoster)remember(r.owner,r.player,r.season,r.at);
+  for(const week of weeks)for(const row of week.rows){if(!row.players)continue;for(const player of new Set(row.players)){
+    const r=remember(row.owner,player,week.season,new Date(week.start).toISOString());r.weeks++;
+    const age=ageOn(players[player]?.birthDate??null,new Date(week.start));if(age!==null){r.ageSum+=age;r.ageWeeks++;if(age<25)r.youngWeeks++;}
+    const i=row.starters?.indexOf(player)??-1;if(i>=0&&row.points&&Number.isFinite(row.points[i])){r.starts++;r.points+=row.points[i];}
+  }}
   const mix=new Map<string,RosterMix>();
   for(const w of weeks){for(const row of w.rows){if(!row.players)continue;const key=`${row.owner}:${w.season}`,m=mix.get(key)??{owner:row.owner,season:w.season,weeks:0,total:0,positions:{},colleges:{}};m.weeks++;
     for(const id of new Set(row.players)){const p=players[id];if(!p||!['QB','RB','WR','TE'].includes(p.position))continue;m.total++;m.positions[p.position]=(m.positions[p.position]??0)+1;const college=canonicalCollege(p.college);if(college)m.colleges[college]=(m.colleges[college]??0)+1;}
@@ -86,6 +108,6 @@ async function loadManagerResearch(){
   const identify=(r:ReturnType<typeof buildPickStudy>[number])=>({...r,reviewId:reviewIds.get(r.transaction)??'sleeper-'+r.transaction});
   const pickTrades=buildPickStudy(moves,weeks,metadata.calendar,access,+now).map(identify);
   const lifetimePickTrades=buildPickStudy(moves,weeks,metadata.calendar,access,+now,null).map(identify);
-  return {asOf:now.toISOString(),historyChecked:history.checkedAt,metadataChecked:metadata.checkedAt,lineupChecked:matchups.checkedAt,owners,players:Object.fromEntries([...needed].map(id=>[id,players[id]??{name:history.players[id]?.name??id,position:'UNK',birthDate:null,college:null,draftYear:null}])),acquisitions,rosterMix:[...mix.values()],pickTrades,lifetimePickTrades,seasons:history.seasons.map(s=>s.season).sort().reverse(),coverage:{seasons:history.seasons.length,moves:moves.length,trades:moves.filter(m=>m.type==='trade').length,pickups:moves.filter(m=>['waiver','free_agent'].includes(m.type)).length,excluded,chainComplete:history.chainComplete},sources:metadata.sources};
+  return {asOf:now.toISOString(),historyChecked:history.checkedAt,metadataChecked:metadata.checkedAt,lineupChecked:matchups.checkedAt,owners,players,acquisitions,rosterPlayers:[...rosterLedger.values()],currentRoster,draftSelections:draftRows,collegeReference,rosterMix:[...mix.values()],pickTrades,lifetimePickTrades,seasons:history.seasons.map(s=>s.season).sort().reverse(),coverage:{seasons:history.seasons.length,moves:moves.length,trades:moves.filter(m=>m.type==='trade').length,pickups:moves.filter(m=>['waiver','free_agent'].includes(m.type)).length,excluded,chainComplete:history.chainComplete},sources:metadata.sources};
 }
 export const getManagerResearch=cache(loadManagerResearch);

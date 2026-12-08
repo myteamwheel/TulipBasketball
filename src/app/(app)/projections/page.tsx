@@ -42,7 +42,7 @@ export default async function ProjectionsPage() {
       <section>
         <SectionHeader
           title={`${data.season} Week ${data.week}`}
-          description="Every row shows the Sleeper and CBS player projections, the local recency model, their player-level blend, DraftKings game-market context through ESPN, and the final scoring-adjusted fantasy projection. Game odds are a bounded team-environment adjustment, not an invented individual player projection."
+          description="Final projected points use the league’s scoring rules. Open a row to compare the Sleeper, CBS and recent-production inputs, plus the adjustment for the expected game environment."
         />
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <MetricCard

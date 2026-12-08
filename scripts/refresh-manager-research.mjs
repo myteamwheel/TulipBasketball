@@ -13,7 +13,7 @@ if(profileRows.errors.length||games.errors.length||!profileRows.meta.fields?.inc
 const profiles=new Map(profileRows.data.map(p=>[String(p.gsis_id),p]));
 const needed=new Set([...moves.seasons.flatMap(s=>s.transactions.flatMap(t=>[...Object.keys(t.adds??{}),...Object.keys(t.drops??{})])),...history.seasons.flatMap(s=>[...s.trades.flatMap(t=>[...Object.keys(t.adds??{}),...Object.keys(t.drops??{})]),...s.drafts.flatMap(d=>d.picks.map(p=>p.playerId))]),...lineups.weeks.flatMap(w=>w.rows.flatMap(r=>r.players??[]))]);
 const players={};
-for(const id of needed){const c=catalog[id],p=profiles.get(c?.gsis_id);if(!c&&!p)continue;const year=Number(p?.draft_year);players[id]={name:c?.full_name??p?.display_name??id,position:c?.position??p?.position??'UNK',birthDate:c?.birth_date??p?.birth_date??null,college:c?.college??p?.college_name??null,draftYear:Number.isInteger(year)&&year>=1950?year:null};}
+for(const id of needed){const c=catalog[id],p=profiles.get(c?.gsis_id);if(!c&&!p)continue;const year=Number(p?.draft_year);players[id]={name:c?.full_name??p?.display_name??id,position:c?.position??p?.position??'UNK',birthDate:c?.birth_date??p?.birth_date??null,college:c?.college??p?.college_name??null,draftYear:Number.isInteger(year)&&year>=1950?year:null,entryYear:Number(p?.rookie_season)>=1950?Number(p.rookie_season):Number.isInteger(year)&&year>=1950?year:null};}
 const calendar=new Map();
 const years=new Set(history.seasons.map(s=>s.season));
 for(const g of games.data){if(!years.has(g.season)||g.game_type!=='REG'||!g.gameday)continue;const key=`${g.season}:${g.week}`,at=Date.parse(g.gameday+'T00:00:00Z');const prior=calendar.get(key);if(!prior||at<prior.start)calendar.set(key,{season:g.season,week:Number(g.week),start:at});}

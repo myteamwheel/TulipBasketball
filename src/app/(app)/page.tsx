@@ -329,7 +329,7 @@ export default async function HomePage() {
         <p className="mb-2 text-xs text-neutral-400">Player values as of {formatDateTimeEastern(capitalAsOf)} · Pick values as of {formatDateTimeEastern(my.draftMarketObservedAt)}</p>
         <SectionHeader
           title="Dynasty snapshot"
-          description={`Known capital never converts missing values to zero. IR/taxi players are excluded from lineup strength. Capital as of ${formatDateTimeEastern(capitalAsOf)}.`}
+          description={`Player value plus pick value measures trade capital. Lineup value measures the starters, while depth is the remaining roster. Prices as of ${formatDateTimeEastern(capitalAsOf)}.`}
         />
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
           <MetricCard
@@ -395,7 +395,7 @@ export default async function HomePage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
           <SectionHeader
-            title="Decision Center"
+            title="Players to shop, hold or target"
             href="/players"
             hrefLabel="All players"
           />
@@ -431,7 +431,7 @@ export default async function HomePage() {
         </section>
         <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-3">
           <SectionHeader
-            title="Cross-market spread"
+            title="Where dynasty markets disagree"
             description="Fresh KTC vs fresh trusted secondary blend; this is disagreement, not proof that either side is correct."
           />
           <div className="space-y-2">
