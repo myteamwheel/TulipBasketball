@@ -1,9 +1,13 @@
+import { getLeagueHistory } from "@/lib/leagueHistory";
+import { rollingLast15, type AuditRow } from "@/lib/leagueAssetAudit";
+import { getVerifiedKtcRange, verifiedKtcArchive } from "@/lib/verifiedKtc";
+import { analyzeOwnershipMarket, ownershipCompletion } from "@/lib/ownershipMarket";
 import { AuditNotFoundError, isAuditSelector } from "@/lib/auditSelection";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getFullAudit } from "@/lib/fullAudit";
 import { SLEEPER_LEAGUE_ID } from "@/lib/config";
-import { computeMarketDataForPlayers } from "@/lib/metrics";
+import { computeMarketDataForPlayers, getObservationSeries } from "@/lib/metrics";
 import {
   getAllCurrentRosterEntries,
   getAllManagers,
@@ -94,6 +98,18 @@ export type AuditSnapshotData = {
     projectedSlot: number;
   }>;
   activity: AuditActivityRow[];
+  leagueMarketHistory?: {
+    archiveVersion: string;
+    historyCheckedAt: string;
+    rollingTrades: AuditRow[];
+    marketRecords: Array<{
+      playerId: string; player: string; owner: string; transactionId: string | null;
+      high: number | null; highDate: string | null; low: number | null; lowDate: string | null;
+      ownedHigh: number | null; ownedHighAt: string | null; ownedLow: number | null; ownedLowAt: string | null;
+      observations: number;
+    }>;
+    newRecords: Array<{ playerId: string; metric: "high" | "low" | "ownedHigh" | "ownedLow"; value: number }>;
+  };
   projection: {
     season: number;
     week: number;
@@ -491,7 +507,7 @@ export async function buildLiveAuditData(
   const ownEntries = entries.filter((entry) => entry.managerId === primary.id);
   if (!ownEntries.length) throw new Error("Orlando Oswalds roster is empty.");
   const market = await computeMarketDataForPlayers(
-    ownEntries.map((entry) => entry.playerId),
+    (refreshRunId ? entries : ownEntries).map((entry) => entry.playerId),
   );
   const roster: AuditRosterPlayer[] = ownEntries
     .map((entry) => {
@@ -563,6 +579,53 @@ export async function buildLiveAuditData(
   });
   const activity = await activityForRoster(primary.sleeperRosterId);
   const previous = await previousSnapshot();
+  let leagueMarketHistory: AuditSnapshotData["leagueMarketHistory"];
+  if (refreshRunId) {
+    const transactionIds = entries.flatMap(entry => entry.sourceTransactionId ? [entry.sourceTransactionId] : []);
+    const [history, ownershipQuotes, moves] = await Promise.all([
+      getLeagueHistory(), getObservationSeries(entries.map(entry => entry.playerId)),
+      prisma.transaction.findMany({
+        where: { sleeperTransactionId: { in: transactionIds }, league: { sleeperId: SLEEPER_LEAGUE_ID }, status: "complete" },
+        select: { sleeperTransactionId: true, rawPayload: true },
+      }),
+    ]);
+    if (!history.chainComplete) throw new Error("Incomplete Sleeper history; the previous audit was retained.");
+    const moveById = new Map(moves.map(move => [move.sleeperTransactionId, move.rawPayload]));
+    const previousByPlayer = new Map(previous?.leagueMarketHistory?.marketRecords.map(row => [row.playerId, row]));
+    const marketRecords = entries.map(entry => {
+      const current = market.get(entry.playerId);
+      const archiveChart = verifiedKtcArchive.players[entry.player.sleeperId];
+      const archived = archiveChart ? getVerifiedKtcRange(archiveChart.rows) : null;
+      const high = current?.recordedHigh;
+      const low = current?.recordedLow;
+      const chartHigh = archived?.high;
+      const chartLow = archived?.low;
+      const useChartHigh = chartHigh && (!high || chartHigh[1] > high.value);
+      const useChartLow = chartLow && (!low || chartLow[1] < low.value);
+      const acquired = ownershipCompletion(moveById.get(entry.sourceTransactionId ?? "") ?? "",
+        entry.player.sleeperId, entry.manager.sleeperRosterId, "adds");
+      const quotes = ownershipQuotes.get(entry.playerId) ?? [];
+      const owned = analyzeOwnershipMarket(quotes, acquired, null);
+      return { playerId: entry.playerId, player: entry.player.fullName, owner: entry.manager.displayName,
+        transactionId: entry.sourceTransactionId, high: useChartHigh ? chartHigh[1] : high?.value ?? null,
+        highDate: useChartHigh ? chartHigh[0] : high?.observedAt ?? null, low: useChartLow ? chartLow[1] : low?.value ?? null,
+        lowDate: useChartLow ? chartLow[0] : low?.observedAt ?? null, ownedHigh: owned.high?.value ?? null,
+        ownedHighAt: owned.high?.observedAt.toISOString() ?? null, ownedLow: owned.low?.value ?? null,
+        ownedLowAt: owned.low?.observedAt.toISOString() ?? null, observations: current?.rawObservationCount ?? 0 };
+    });
+    const newRecords = marketRecords.flatMap(row => {
+      const previous = previousByPlayer.get(row.playerId);
+      if (!previous) return [];
+      return (["high", "low", "ownedHigh", "ownedLow"] as const).flatMap(metric => {
+        if (metric.startsWith("owned") && (!row.transactionId || row.transactionId !== previous.transactionId)) return [];
+        const next = row[metric], prior = previous[metric];
+        const isHigher = metric === "high" || metric === "ownedHigh";
+        return next !== null && prior !== null && (isHigher ? next > prior : next < prior) ? [{ playerId: row.playerId, metric, value: next }] : [];
+      });
+    });
+    leagueMarketHistory = { archiveVersion: verifiedKtcArchive.version, historyCheckedAt: history.checkedAt,
+      rollingTrades: rollingLast15(history), marketRecords, newRecords };
+  }
   const withoutChanges: Omit<AuditSnapshotData, "changes"> = {
     version: "orlando-audit-v1",
     snapshotId: randomUUID(),
@@ -574,6 +637,7 @@ export async function buildLiveAuditData(
     team,
     league: leagueRows,
     roster,
+    leagueMarketHistory,
     picks: valuation.draftPicks.map((pick) => ({
       id: pick.id,
       season: pick.season,
