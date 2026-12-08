@@ -7,14 +7,15 @@ export type CalendarWeek={season:string;week:number;start:number};
 export type Acquisition={id:string;moveId:string;owner:string;at:string;season:string;channel:string;player:string;name:string;position:string;age:number|null;college:string|null;sec:boolean|null;partners:string[]};
 const SEC=new Set(['alabama','auburn','florida','georgia','kentucky','lsu','louisiana state','mississippi','ole miss','mississippi state','tennessee','vanderbilt','arkansas','south carolina']);
 export function canonicalCollege(college:string|null):string|null {
-  if(!college?.trim())return null;
-  const aliases:Record<string,string>={'louisiana state':'LSU','mississippi':'Ole Miss','southern california':'USC','ohio st.':'Ohio State','penn st.':'Penn State','north carolina state':'NC State','texas a & m':'Texas A&M','miami (fl)':'Miami','miami (fla.)':'Miami'};
+  if(!college?.trim()||/[;|]/.test(college))return null;
+  const aliases:Record<string,string>={'louisiana state':'LSU','mississippi':'Ole Miss','southern california':'USC','ohio st.':'Ohio State','penn st.':'Penn State','north carolina state':'NC State','n.c. state':'NC State','n.c. state university':'NC State','texas a & m':'Texas A&M','miami (fl)':'Miami','miami (fla.)':'Miami'};
   const clean=college.trim();return aliases[clean.toLowerCase()]??clean;
 }
 /** Listed final college at entry, not a player's full transfer or fan-affiliation history. */
 export function secAtEntry(college:string|null,draftYear:number|null):boolean|null {
   if(!college)return null;
-  const name=canonicalCollege(college)!.toLowerCase();
+  const canonical=canonicalCollege(college);if(!canonical)return null;
+  const name=canonical.toLowerCase();
   if(SEC.has(name))return true;
   if(['texas','oklahoma','texas a&m','missouri'].includes(name))return draftYear===null?null:draftYear>=(name==='texas'||name==='oklahoma'?2025:2013);
   return false;
