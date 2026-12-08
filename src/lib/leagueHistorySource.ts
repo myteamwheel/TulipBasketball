@@ -1,6 +1,6 @@
 import { getAllTransactions, getLeague, getRosters, getUsers, type SleeperTransaction } from './sleeper';
 export type HistoryDraft = { season: string; id: string; completed: boolean; slotToRoster: Record<string, number>; picks: { playerId: string; name: string; position: string; round: number; slot: number; overall: number; rosterId: number }[] };
-export type HistorySeason = { leagueId: string; season: string; previousLeagueId: string | null; checkedAt: string; complete: boolean; error: string | null; managers: { rosterId: number; ownerId: string | null; name: string }[]; trades: SleeperTransaction[]; drafts: HistoryDraft[] };
+export type HistorySeason = { leagueId: string; season: string; previousLeagueId: string | null; checkedAt: string; complete: boolean; error: string | null; managers: { rosterId: number; ownerId: string | null; name: string }[]; trades: SleeperTransaction[]; transactions?: SleeperTransaction[]; drafts: HistoryDraft[] };
 export type LeagueHistory = { rootLeagueId: string; checkedAt: string; chainComplete: boolean; seasons: HistorySeason[]; players: Record<string, { name: string; position: string }> };
 async function json<T>(path: string): Promise<T> {
   const response = await fetch('https://api.sleeper.app/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
@@ -19,7 +19,8 @@ export async function fetchLeagueHistory(rootLeagueId: string): Promise<LeagueHi
     try {
       const [rosters, users, transactions, drafts] = await Promise.all([getRosters(id), getUsers(id), getAllTransactions(id, 18), json<{ draft_id: string }[]>(`league/${id}/drafts`)]);
       season.managers = rosters.map(r => ({ rosterId: r.roster_id, ownerId: r.owner_id, name: users.find(u => u.user_id === r.owner_id)?.metadata?.team_name || users.find(u => u.user_id === r.owner_id)?.display_name || `Unassigned roster ${r.roster_id}` }));
-      season.trades = transactions.filter(t => t.status === 'complete' && t.type === 'trade');
+      season.transactions = transactions.filter(t => t.status === 'complete');
+      season.trades = season.transactions.filter(t => t.type === 'trade');
       for (const draft of drafts) {
         const [detail, picks] = await Promise.all([
           json<{ season: string; status: string; slot_to_roster_id?: Record<string, number> }>(`draft/${draft.draft_id}`),
