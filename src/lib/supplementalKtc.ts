@@ -1,4 +1,5 @@
 import data from "@/data/supplemental-ktc-2026-12-07.json";
+import extraData from "@/data/supplemental-ktc-sleeperleader-2026-12-07.json";
 import type { DailyTradePrice } from "@/lib/historicalKtc";
 
 type PriceRow = readonly [day: string, price: number, source: number, capturedAt: string | null];
@@ -7,11 +8,28 @@ type Supplemental = {
   version: string; format: string; sources: readonly (readonly [string, string])[];
   players: Record<string, Series>;
 };
-export const supplementalKtc = data as unknown as Supplemental;
+export const originalSupplementalKtc = data as unknown as Supplemental;
+const addition = extraData as unknown as Supplemental;
+
+function withAdditionalBoards(base: Supplemental, next: Supplemental): Supplemental {
+  const combined = { ...base.players };
+  for (const [sleeperId, series] of Object.entries(next.players)) {
+    const prior = combined[sleeperId];
+    if (prior && prior.ktcId !== series.ktcId) continue;
+    const supplemental = series.rows.map(([day, value, source, captured]) =>
+      [day, value, base.sources.length + source, captured] as const);
+    const savedDays = new Set(prior?.rows.map(([day]) => day));
+    const rows = [...(prior?.rows ?? []), ...supplemental.filter(([day]) => !savedDays.has(day))];
+    combined[sleeperId] = { ...series, rows: rows.sort((a, b) => a[0].localeCompare(b[0])) };
+  }
+  return { version: next.version, format: base.format, sources: [...base.sources, ...next.sources], players: combined };
+}
+
+export const supplementalKtc = withAdditionalBoards(originalSupplementalKtc, addition);
 const eastern = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 
-export function getSupplementalKtc(sleeperId: string, ktcId?: string | null): Series | undefined {
-  const match = Object.hasOwn(supplementalKtc.players, sleeperId) ? supplementalKtc.players[sleeperId] : undefined;
+export function getSupplementalKtc(sleeperId: string, ktcId?: string | null, archive = supplementalKtc): Series | undefined {
+  const match = Object.hasOwn(archive.players, sleeperId) ? archive.players[sleeperId] : undefined;
   return match && (!ktcId || String(match.ktcId) === ktcId) ? match : undefined;
 }
 
