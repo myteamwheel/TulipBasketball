@@ -44,3 +44,16 @@ test("valid history still calculates changes while a flagged price stays separat
   assert.equal(result.pendingReview, true);
   assert.equal(result.pendingReviewValue, 8000);
 });
+
+test("recorded extrema are available immediately without enabling decision-grade range signals", () => {
+  const one = computePlayerMarketData(now, [observation(3000, "2026-11-01T17:00:00Z")]);
+  assert.deepEqual(one.recordedHigh, { value: 3000, observedAt: "2026-11-01T17:00:00.000Z" });
+  assert.deepEqual(one.recordedLow, one.recordedHigh);
+  assert.equal(one.high, null);
+  assert.equal(one.distanceFromHigh, null);
+  const two = computePlayerMarketData(now, [observation(3000, "2026-10-31T17:00:00Z"), observation(3500, "2026-11-01T17:00:00Z"), observation(9999, "2026-11-01T17:30:00Z", "FLAGGED"), observation(0, "2026-11-01T17:40:00Z")]);
+  assert.equal(two.recordedHigh?.value, 3500);
+  assert.equal(two.recordedLow?.value, 3000);
+  assert.equal(two.high, null);
+  assert.equal(computePlayerMarketData(now, []).recordedHigh, null);
+});

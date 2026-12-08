@@ -28,6 +28,8 @@ function market(overrides: Partial<PlayerMarketData> = {}): PlayerMarketData {
     change7d: null,
     change30d: null,
     changeSinceBaseline: null,
+    recordedHigh: null,
+    recordedLow: null,
     high: null,
     low: null,
     distanceFromHigh: null,

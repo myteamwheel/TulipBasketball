@@ -19,6 +19,8 @@ export interface PlayerMarketData {
   change7d: ChangeStat | null;
   change30d: ChangeStat | null;
   changeSinceBaseline: ChangeStat | null;
+  recordedHigh: { value: number; observedAt: string } | null;
+  recordedLow: { value: number; observedAt: string } | null;
   high: { value: number; observedAt: string } | null;
   low: { value: number; observedAt: string } | null;
   distanceFromHigh: { points: number; percent: number } | null;
@@ -178,13 +180,14 @@ export function computePlayerMarketData(now: Date, observations: Obs[]): PlayerM
       latestValid && baselineObs
         ? change(latestValid.value, baselineObs)
         : null;
-  let high: Obs | null = null,
-    low: Obs | null = null;
-  if (hasDecisionGradeRange(states))
-    for (const o of states) {
-      if (!high || o.value > high.value) high = o;
-      if (!low || o.value < low.value) low = o;
-    }
+  let recordedHigh: Obs | null = null,
+    recordedLow: Obs | null = null;
+  for (const o of states) {
+    if (!recordedHigh || o.value > recordedHigh.value) recordedHigh = o;
+    if (!recordedLow || o.value < recordedLow.value) recordedLow = o;
+  }
+  const high = hasDecisionGradeRange(states) ? recordedHigh : null,
+    low = hasDecisionGradeRange(states) ? recordedLow : null;
   const distanceFromHigh =
       latestValid && high
         ? {
@@ -218,6 +221,8 @@ export function computePlayerMarketData(now: Date, observations: Obs[]): PlayerM
     change7d,
     change30d,
     changeSinceBaseline,
+    recordedHigh: recordedHigh ? { value: recordedHigh.value, observedAt: recordedHigh.observedAt.toISOString() } : null,
+    recordedLow: recordedLow ? { value: recordedLow.value, observedAt: recordedLow.observedAt.toISOString() } : null,
     high: high
       ? { value: high.value, observedAt: high.observedAt.toISOString() }
       : null,
