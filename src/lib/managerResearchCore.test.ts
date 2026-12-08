@@ -65,6 +65,8 @@ test('ever scored is true after a positive start even when later negative scores
 test('ambiguous transfer lists are not treated as a distinct college or falsely assigned a conference', async()=>{
  const {canonicalCollege}=await import('./managerResearchCore');
  assert.equal(canonicalCollege('N.C. State'),'NC State');
+ assert.equal(canonicalCollege('Southern Methodist'),'SMU');
+ assert.equal(canonicalCollege('Texas-San Antonio'),'UTSA');
  assert.equal(canonicalCollege('Alabama; Georgia Tech'),null);
  assert.equal(secAtEntry('Alabama; Georgia Tech',2020),null);
  assert.equal(secAtEntry('Alabama',2020),true);
