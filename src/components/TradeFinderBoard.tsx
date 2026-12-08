@@ -86,7 +86,8 @@ function Offer({ offer, teamName }: { offer: TradeFinderOffer; teamName: string 
     </div>
   );
 }
-export default function TradeFinderBoard({ data }: { data: TradeFinderData }) {
+export default function TradeFinderBoard({ data, initialTarget }: { data: TradeFinderData; initialTarget?: string }) {
+  const [targetFilter, setTargetFilter] = useState(initialTarget ?? "");
   const [mode, setMode] = useState<"targets" | "shop" | "calculator">(
       "targets",
     ),
@@ -103,6 +104,7 @@ export default function TradeFinderBoard({ data }: { data: TradeFinderData }) {
     visible = data.targets
       .filter(
         (t) =>
+          (!targetFilter || t.id === targetFilter) &&
           (position === "ALL" || t.position === position) &&
           (owner === "ALL" || t.ownerId === owner),
       )
@@ -300,6 +302,7 @@ export default function TradeFinderBoard({ data }: { data: TradeFinderData }) {
             </select>
           </div>
           <section className="space-y-3" aria-label="Trade targets">
+            {targetFilter ? <div className="rounded-lg border border-emerald-900 p-3 text-sm text-neutral-300">Focused on the selected Market Insights player. <button type="button" className="text-emerald-300 underline" onClick={() => setTargetFilter("")}>Show all targets</button>{!visible.length ? <p className="mt-2">No eligible offer is currently available for this player from the selected team. Choose another analyzing team or use the calculator.</p> : null}</div> : null}
             <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-lg font-semibold text-neutral-100">Best trade targets</h2><p className="text-xs text-neutral-500">{visible.length} matching targets · open a target to see the package and fit evidence.</p></div></div>
             {visible.map((t, index) => (
               <details
