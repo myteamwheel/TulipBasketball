@@ -38,3 +38,9 @@ test('synthetic January ownership is bounded by capture; completed acquisition c
   assert.equal(supportedOwnershipStart(baseline,created,null,null).at,created);
   assert.equal(supportedOwnershipStart(baseline,created,capture,acquired).at,acquired);
 });
+test('a daily close is withheld around UTC midnight until the Eastern day has ended', async () => {
+  const {priorInsightQuote}=await import('./marketInsightsCore');
+  const rows=[q('2026-10-31',5000)];
+  assert.equal(priorInsightQuote(rows,Date.parse('2026-11-01T02:00:00Z')),null);
+  assert.equal(priorInsightQuote(rows,Date.parse('2026-11-01T06:00:00Z'))?.value,5000);
+});
