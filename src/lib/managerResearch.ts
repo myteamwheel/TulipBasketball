@@ -1,7 +1,7 @@
 import {cache} from 'react';
 import {prisma} from './prisma';
 import {getAllManagers} from './queries';
-import {getLeagueHistory} from './leagueHistory';
+import {getLeagueHistory,getFrozenTradePrices} from './leagueHistory';
 import {SLEEPER_LEAGUE_ID,KTC_FORMAT} from './config';
 import {publicTeamName} from './publicIdentity';
 import {tradeTransferIsValid} from './dataIntegrity';
@@ -19,11 +19,12 @@ export type RosterMix={owner:string;season:string;weeks:number;total:number;posi
 export type ManagerResearchData=Awaited<ReturnType<typeof loadManagerResearch>>;
 async function loadManagerResearch(){
   const now=new Date();
-  const [history,managers,stored,dbPlayers,profiles]=await Promise.all([
+  const [history,managers,stored,dbPlayers,profiles,frozenPrices]=await Promise.all([
     getLeagueHistory(),getAllManagers(),
     prisma.transaction.findMany({where:{league:{sleeperId:SLEEPER_LEAGUE_ID},status:'complete'},select:{id:true,sleeperTransactionId:true,rawPayload:true}}),
     prisma.player.findMany({select:{id:true,sleeperId:true,ktcId:true,fullName:true,position:true}}),
     prisma.$queryRaw<{sleeperId:string;birthDate:string|null;college:string|null;draftYear:number|null}[]>`SELECT "sleeperId","birthDate",college,"draftYear" FROM "PlayerFootballProfile"`.catch(()=>[]),
+    getFrozenTradePrices(),
   ]);
   const owners:Record<string,string>={};
   for(const s of history.seasons)for(const m of s.managers)owners[m.ownerId?'owner:'+m.ownerId:`${s.leagueId}:roster:${m.rosterId}`]=m.name;
@@ -65,13 +66,18 @@ async function loadManagerResearch(){
   }
   const dailyQuotes=(recoveredPrices as RecoveredTradePrices).prices;
   function assetPrice(id:string,at:number):HistoryQuote|null{
+    const tx=moves.find(m=>m.at===at);
+    const key=id.startsWith('player:')?dbBySleeper.get(id.slice(7))?.id:id;
+    const preserved=tx&&key?frozenPrices.get(tx.id)?.[key]:null;
+    const frozen=preserved?.timing==='AT_OR_BEFORE'&&preserved.value>0?priorInsightQuote([{at:preserved.observedAt,value:preserved.value,source:'https://keeptradecut.com/dynasty-rankings',daily:false}],at):null;
+    if(frozen)return frozen;
     if(id.startsWith('player:'))return priorInsightQuote(series.get(id.slice(7))??[],at);
     const [,year,round]=id.split(':');const suffix=['','1st','2nd','3rd','4th'][Number(round)];
     const chart=suffix?verifiedKtcArchive.picks[`${year} Mid ${suffix}`]:null;
     const quote=chart?priorInsightQuote(mergeInsightHistory(chart.rows.map(([day,value])=>({at:day,value,source:chart.url,daily:true})),[],[],now),at):null;
     if(quote)return quote;
     // A preserved first-party quote remains eligible only at the corresponding trade boundary.
-    const tx=moves.find(m=>m.at===at);const saved=tx?dailyQuotes[tx.id]?.[id]:null;
+    const saved=tx?dailyQuotes[tx.id]?.[id]:null;
     if(saved?.method.includes('KTC')&&!saved.method.includes('POST'))return priorInsightQuote([{at:saved.date,value:saved.value,source:saved.sourceUrls[0],daily:true}],at);
     return null;
   }

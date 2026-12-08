@@ -47,7 +47,7 @@ test('an isolated fully priced resale must recover full original cost, not just 
 });
 test('unknown is not failure in outcome percentages',()=>{
  assert.equal(classifyUnion(null,false),null);assert.equal(classifyUnion(true,null),true);
- const row=buildPickStudy([move('t')],[],[cw],quotes,at+400*DAY)[0];assert.equal(rate([row],'meaningful').percent,null);assert.equal(rate([row],'meaningful').unknown,1);
+ const row=buildPickStudy([move('t')],[],[cw],quotes,at+400*DAY)[0];assert.equal(rate([row],'meaningful').percent,null);assert.equal(rate([row],'meaningful').unknown,1);assert.equal(rate([row],'meaningful').floor,0);assert.equal(rate([row],'meaningful').ceiling,100);
 });
 test('entire first ownership captures development after year one and keeps ongoing holdings pending',()=>{
  const later={...week,start:at+500*DAY};const calendar=[{...cw,start:later.start}];

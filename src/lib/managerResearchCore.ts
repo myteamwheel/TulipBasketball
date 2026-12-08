@@ -36,7 +36,7 @@ export type QuoteAccess={player:(id:string)=>HistoryQuote[];asset:(id:string,at:
 export function classifyUnion(a:boolean|null,b:boolean|null):boolean|null{return a===true||b===true?true:a===false&&b===false?false:null;}
 export function rate(rows:PickStudyRow[],metric:'payoff'|'anyUse'|'meaningful'|'appreciation'|'recovered'){
   const mature=rows.filter(r=>r.mature),assessed=mature.filter(r=>r[metric]!==null),wins=assessed.filter(r=>r[metric]===true).length;
-  return {total:rows.length,mature:mature.length,pending:rows.length-mature.length,assessed:assessed.length,unknown:mature.length-assessed.length,wins,percent:assessed.length?wins/assessed.length*100:null,floor:mature.length?wins/mature.length*100:null};
+  return {total:rows.length,mature:mature.length,pending:rows.length-mature.length,assessed:assessed.length,unknown:mature.length-assessed.length,wins,percent:assessed.length?wins/assessed.length*100:null,floor:mature.length?wins/mature.length*100:null,ceiling:mature.length?(wins+mature.length-assessed.length)/mature.length*100:null};
 }
 export function buildPickStudy(moves:ResearchMove[],weeks:ResearchWeek[],calendar:CalendarWeek[],quotes:QuoteAccess,now:number,horizonDays:number|null=365):PickStudyRow[]{
   const ordered=[...new Map(moves.map(m=>[m.id,m])).values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
