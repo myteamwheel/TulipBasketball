@@ -40,14 +40,18 @@ export async function getRosters(leagueId:string){return getJson<SleeperRoster[]
 export async function getNflState(){return getJson<SleeperNflState>(`${BASE}/state/nfl`)}
 export async function getTradedPicks(leagueId:string){return getJson<SleeperTradedPick[]>(`${BASE}/league/${leagueId}/traded_picks`)}
 export async function getMatchups(leagueId:string,week:number){return getJson<SleeperMatchup[]>(`${BASE}/league/${leagueId}/matchups/${week}`)}
+export async function getWeekTransactions(leagueId: string, week: number) {
+  if (!Number.isInteger(week) || week < 0 || week > 18) throw new Error("Invalid Sleeper transaction week.");
+  const rows = await getJson<SleeperTransaction[]>(`${BASE}/league/${leagueId}/transactions/${week}`);
+  if (!Array.isArray(rows)) throw new Error("Transaction feed is not an array.");
+  return rows;
+}
 export async function getAllTransactions(leagueId: string, throughWeek: number): Promise<SleeperTransaction[]> {
   if (!Number.isInteger(throughWeek) || throughWeek < 1 || throughWeek > 18) throw new Error("Invalid Sleeper transaction week range.");
   const weeks = Array.from({ length: throughWeek }, (_, index) => index + 1);
   const results = await Promise.all(weeks.map(async (week) => {
     try {
-      const rows = await getJson<SleeperTransaction[]>(`${BASE}/league/${leagueId}/transactions/${week}`);
-      if (!Array.isArray(rows)) throw new Error("Transaction feed is not an array.");
-      return rows;
+      return await getWeekTransactions(leagueId, week);
     } catch (error) {
       throw new Error(`Sleeper transactions week ${week} failed; the ledger was not refreshed. ${error instanceof Error ? error.message : String(error)}`);
     }

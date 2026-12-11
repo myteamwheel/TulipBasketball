@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { TradeFinderData, TradeFinderOffer } from "@/lib/tradeFinder";
+import TradeRosterCuts from "./TradeRosterCuts";
 import TradeCalculator from "@/components/TradeCalculator";
 const points = (v: number) => Math.round(v).toLocaleString("en-US"),
   signed = (v: number) =>
@@ -38,7 +39,9 @@ function Asset({ asset }: { asset: AssetView }) {
     <span className={cls}>{body}</span>
   );
 }
-function Offer({ offer, teamName }: { offer: TradeFinderOffer; teamName: string }) {
+function Offer({ offer, teamName, teamId, partnerId, partnerName }: {
+  offer: TradeFinderOffer; teamName: string; teamId: string; partnerId: string; partnerName: string;
+}) {
   const edgeClass =
     offer.adjustedEdge > 0
       ? "text-emerald-300"
@@ -89,6 +92,9 @@ function Offer({ offer, teamName }: { offer: TradeFinderOffer; teamName: string 
           offer.rosterCuts.partner ? `trade partner must free ${offer.rosterCuts.partner} active ${offer.rosterCuts.partner === 1 ? "spot" : "spots"}` : "",
         ].filter(Boolean).join(" and ")}.
       </p> : null}
+      <TradeRosterCuts adjustedEdge={offer.adjustedEdge}
+        team={{ id: teamId, name: teamName, sends: offer.give, receives: offer.get }}
+        partner={{ id: partnerId, name: partnerName, sends: offer.get, receives: offer.give }} />
     </div>
   );
 }
@@ -253,7 +259,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
                 </div>
                 <div className="text-[10px] text-neutral-500">{offer.give.length === 1 && offer.get.length === 1 ? "One-for-one offer" : "Package offer"}</div>
               </div>
-              <Offer teamName={data.primaryManagerName} offer={offer} />
+              <Offer teamName={data.primaryManagerName} teamId={data.primaryManagerId} partnerId={target.ownerId} partnerName={target.ownerName} offer={offer} />
             </details>
           ))}
           {shopAsset && !shopMatches.length ? (
@@ -386,7 +392,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
                 </div>
                 <div className="mt-3 space-y-2">
                   {t.offers.map((o, i) => (
-                    <Offer key={i} offer={o} teamName={data.primaryManagerName} />
+                    <Offer key={i} offer={o} teamName={data.primaryManagerName} teamId={data.primaryManagerId} partnerId={t.ownerId} partnerName={t.ownerName} />
                   ))}
                 </div>
               </details>
