@@ -1,4 +1,5 @@
 "use client";
+import TradeRosterCuts from "./TradeRosterCuts";
 import { useState } from "react";
 import type { TradeCalculatorAsset } from "@/lib/tradeFinder";
 import { calculateTradeBalance } from "@/lib/tradeValue";
@@ -308,6 +309,9 @@ export default function TradeCalculator({
                 ) : null}
               </div>
             </div>
+            <TradeRosterCuts key={JSON.stringify([otherManagerId, giveIds, getIds])} adjustedEdge={balance.adjustedEdge}
+              team={{ id: primaryManagerId, name: primaryManagerName, sends: give, receives: get }}
+              partner={{ id: otherManagerId, name: otherName, sends: get, receives: give }} />
           </>
         )}
       </section>

@@ -1,10 +1,10 @@
 import { computeAllTeamValuations } from "@/lib/teamMetrics";
 import { prisma } from "@/lib/prisma";
-import { KTC_FORMAT, MARKET_SOURCE_MAX_AGE_MS, SLEEPER_LEAGUE_ID } from "@/lib/config";
+import { KTC_FORMAT, MARKET_SOURCE_MAX_AGE_MS } from "@/lib/config";
 import { computeMarketDataForPlayers } from "@/lib/metrics";
 import { getProjectionDashboardData } from "@/lib/weeklyProjection";
 import { getPrimaryManager } from "@/lib/queries";
-import { getLeague, getRosters, validateSleeperRosterSnapshot } from "@/lib/sleeper";
+import { getVerifiedLiveRosters } from "@/lib/liveRosterRead";
 
 export interface WaiverMarketRow {
   id: string;
@@ -47,13 +47,7 @@ export async function getWaiverMarket(): Promise<{ rows: WaiverMarketRow[]; valu
       AND k."observedAt" >= ${cutoff}
       AND p.position IN ('QB','RB','WR','TE')
     ORDER BY p.id, k."observedAt" DESC
-  `, getPrimaryManager(), computeAllTeamValuations(), Promise.all([
-    getRosters(SLEEPER_LEAGUE_ID), getLeague(SLEEPER_LEAGUE_ID),
-  ]).then(([rosters, league]) => {
-    const owners = rosters.flatMap(row => row.owner_id ? [{ user_id: row.owner_id, display_name: "", metadata: null }] : []);
-    validateSleeperRosterSnapshot(league, owners, rosters);
-    return { rosters, league };
-  }).catch(() => null)]);
+  `, getPrimaryManager(), computeAllTeamValuations(), getVerifiedLiveRosters().catch(() => null)]);
   if (!live) return { rows: [], valuedUniverse: latest.length, ownedValued: 0, faabRemaining: null, ownershipVerified: false };
   const { rosters: sleeperRosters, league } = live;
   const ownedIds = new Set(sleeperRosters.flatMap(roster => roster.players ?? []));
