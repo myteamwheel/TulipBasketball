@@ -32,6 +32,12 @@ export function rosterCutsRequired(current: number, outgoingActive: number, inco
 export function packageMotive(window: string, incoming: AssetEvidence[], outgoing: AssetEvidence[]): string | null {
   const outgoingValue = outgoing.reduce((total, asset) => total + asset.value, 0);
   const defaultMotive = windowMotive(window, incoming, outgoingValue);
+  if (window === "REBUILDER") {
+    const futureValue = incoming.filter(asset => asset.isPick || (asset.age !== null &&
+      asset.age <= (asset.position === "QB" ? 27 : asset.position === "TE" ? 25 : 24)))
+      .reduce((total, asset) => total + asset.value, 0);
+    return futureValue >= outgoingValue * .55 ? defaultMotive : null;
+  }
   if (defaultMotive) return defaultMotive;
   const outgoingWeekly = outgoing.filter(asset => asset.hasProjection && !asset.isPick);
   if (window === "CONTENDER" && incoming.some(asset => !asset.isPick && asset.hasProjection &&
@@ -42,4 +48,9 @@ export function packageMotive(window: string, incoming: AssetEvidence[], outgoin
     return "Adds a meaningful draft pick to the return.";
   }
   return null;
+}
+
+
+export function preservesStartingQuarterbacks(available: number, outgoing: number, incoming: number): boolean {
+  return outgoing === 0 || available - outgoing + incoming >= Math.min(2, available);
 }
