@@ -31,3 +31,16 @@ test('unique players and weekly roster spots use distinct denominators',()=>{
  assert.equal(tendencySummary(items,()=>null).youngShare,50);
  assert.equal(tendencySummary(uniqueCohort(items),()=>null).youngShare,50);
 });
+
+
+test("FCS conferences share one recalculated historical roster percentage", async () => {
+ const { conferenceCategory, distribution } = await import("./tendencyMetrics");
+ const items = [
+  { player: "a", school: "North Dakota State", weight: 5 },
+  { player: "b", school: "Eastern Illinois", weight: 3 },
+  { player: "c", school: "Michigan", weight: 2 },
+ ].map(row => ({ ...row, owner: "owner", season: "2026", at: null, age: null }));
+ const schools = new Map(items.map(row => [row.player, row.school]));
+ const grouped = distribution(items, row => conferenceCategory(collegeBackground(schools.get(row.player) ?? null, 2014)));
+ assert.deepEqual(grouped.map(({ name, count, share }) => [name, count, share]), [["FCS", 8, 80], ["Big Ten", 2, 20]]);
+});

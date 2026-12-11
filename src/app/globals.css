@@ -297,7 +297,7 @@ header { background-color: var(--header) !important; }
 .trade-winner-strip strong { color: var(--foreground); font-size: clamp(14px, 2vw, 18px); line-height: 1.2; overflow-wrap: anywhere; }
 .trade-winner-strip > div.is-replay-focus { animation: trade-focus 350ms ease-out both; }
 .trade-winner-arrow { color: var(--positive); font-size: 23px; }
-.trade-reversal-badge { align-self: center; padding: 6px 8px; border: 1px solid var(--warning-border); border-radius: 7px; background: var(--warning-surface); color: var(--warning); font-size: 12px; animation: trade-badge-in 350ms ease both; }
+.trade-reversal-badge { align-self: center; padding: 6px 8px; border: 1px solid var(--warning-border); border-radius: 7px; background: var(--warning-surface); color: var(--warning); font-size: 12px; }
 .trade-matrix { min-width: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .trade-matrix-head, .trade-matrix-row { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr); align-items: stretch; }
 .trade-matrix-head { background: var(--surface-muted); color: var(--text-muted); font-size: 12px; font-weight: 700; }

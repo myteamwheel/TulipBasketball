@@ -1,3 +1,4 @@
+import { recentRead } from './recentRead';
 import {cache} from 'react';
 import {prisma} from './prisma';
 import {getAllManagers} from './queries';
@@ -21,14 +22,14 @@ import recoveredPrices from '@/data/trade-chart-prices.json';
 import type {RecoveredTradePrices} from './historicalKtc';
 export type RosterMix={owner:string;season:string;weeks:number;total:number;positions:Record<string,number>;colleges:Record<string,number>};
 export type ManagerResearchData=Awaited<ReturnType<typeof loadManagerResearch>>;
-async function loadManagerResearch(){
+async function loadManagerResearch(includePickStudy = true){
   const now=new Date();
   const [history,managers,stored,dbPlayers,profiles,frozenPrices,currentEntries]=await Promise.all([
     getLeagueHistory(),getAllManagers(),
     prisma.transaction.findMany({where:{league:{sleeperId:SLEEPER_LEAGUE_ID},status:'complete'},select:{id:true,sleeperTransactionId:true,rawPayload:true}}),
-    prisma.player.findMany({select:{id:true,sleeperId:true,ktcId:true,fullName:true,position:true}}),
+    includePickStudy ? prisma.player.findMany({select:{id:true,sleeperId:true,ktcId:true,fullName:true,position:true}}) : [],
     prisma.$queryRaw<{sleeperId:string;birthDate:string|null;college:string|null;draftYear:number|null}[]>`SELECT "sleeperId","birthDate",college,"draftYear" FROM "PlayerFootballProfile"`.catch(()=>[]),
-    getFrozenTradePrices(),
+    includePickStudy ? getFrozenTradePrices() : new Map(),
     prisma.ownershipInterval.findMany({where:{validTo:null,manager:{isActive:true,league:{sleeperId:SLEEPER_LEAGUE_ID}}},include:{player:true,manager:true}}),
   ]);
   const owners:Record<string,string>={};
@@ -73,6 +74,8 @@ async function loadManagerResearch(){
     const age=ageOn(players[player]?.birthDate??null,new Date(week.start));if(age!==null){r.ageSum+=age;r.ageWeeks++;if(age<25)r.youngWeeks++;}
     const i=row.starters?.indexOf(player)??-1;if(i>=0&&row.points&&Number.isFinite(row.points[i])){r.starts++;r.points+=row.points[i];}
   }}
+  const tendencyData = {asOf:now.toISOString(),historyChecked:history.checkedAt,metadataChecked:metadata.checkedAt,lineupChecked:matchups.checkedAt,owners,players,acquisitions,rosterPlayers:[...rosterLedger.values()],currentRoster,draftSelections:draftRows,collegeReference,seasons:history.seasons.map(s=>s.season).sort().reverse(),coverage:{seasons:history.seasons.length,moves:moves.length,trades:moves.filter(m=>m.type==='trade').length,pickups:moves.filter(m=>['waiver','free_agent'].includes(m.type)).length,excluded,chainComplete:history.chainComplete},sources:metadata.sources};;
+  if (!includePickStudy) return { ...tendencyData, rosterMix: [], pickTrades: [], lifetimePickTrades: [] };
   const mix=new Map<string,RosterMix>();
   for(const w of weeks){for(const row of w.rows){if(!row.players)continue;const key=`${row.owner}:${w.season}`,m=mix.get(key)??{owner:row.owner,season:w.season,weeks:0,total:0,positions:{},colleges:{}};m.weeks++;
     for(const id of new Set(row.players)){const p=players[id];if(!p||!['QB','RB','WR','TE'].includes(p.position))continue;m.total++;m.positions[p.position]=(m.positions[p.position]??0)+1;const college=canonicalCollege(p.college);if(college)m.colleges[college]=(m.colleges[college]??0)+1;}
@@ -110,6 +113,13 @@ async function loadManagerResearch(){
   const identify=(r:ReturnType<typeof buildPickStudy>[number])=>({...r,reviewId:reviewIds.get(r.transaction)??'sleeper-'+r.transaction});
   const pickTrades=buildPickStudy(moves,weeks,metadata.calendar,access,+now).map(identify);
   const lifetimePickTrades=buildPickStudy(moves,weeks,metadata.calendar,access,+now,null).map(identify);
-  return {asOf:now.toISOString(),historyChecked:history.checkedAt,metadataChecked:metadata.checkedAt,lineupChecked:matchups.checkedAt,owners,players,acquisitions,rosterPlayers:[...rosterLedger.values()],currentRoster,draftSelections:draftRows,collegeReference,rosterMix:[...mix.values()],pickTrades,lifetimePickTrades,seasons:history.seasons.map(s=>s.season).sort().reverse(),coverage:{seasons:history.seasons.length,moves:moves.length,trades:moves.filter(m=>m.type==='trade').length,pickups:moves.filter(m=>['waiver','free_agent'].includes(m.type)).length,excluded,chainComplete:history.chainComplete},sources:metadata.sources};
+  return { ...tendencyData, rosterMix:[...mix.values()], pickTrades, lifetimePickTrades };
 }
-export const getManagerResearch=cache(loadManagerResearch);
+export const getManagerResearch=cache(recentRead(() => loadManagerResearch(), 120_000));
+export const getManagerTendenciesData=cache(recentRead(async () => {
+  const { rosterMix, pickTrades, lifetimePickTrades, ...data } = await loadManagerResearch(false);
+  void rosterMix; void pickTrades; void lifetimePickTrades;
+  const relevant = new Set([...data.rosterPlayers, ...data.acquisitions].map(row => row.player));
+  return { ...data, players: Object.fromEntries(Object.entries(data.players).filter(([id]) => relevant.has(id))) };
+}, 120_000));
+export type ManagerTendenciesData = Awaited<ReturnType<typeof getManagerTendenciesData>>;

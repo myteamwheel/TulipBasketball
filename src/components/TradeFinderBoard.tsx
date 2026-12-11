@@ -83,6 +83,12 @@ function Offer({ offer, teamName }: { offer: TradeFinderOffer; teamName: string 
           </div>
         </div>
       </div>
+      {offer.rosterCuts && (offer.rosterCuts.team > 0 || offer.rosterCuts.partner > 0) ? <p className="mt-2 text-xs text-amber-300">
+        Roster space required before this offer can process. {[
+          offer.rosterCuts.team ? `${teamName} must free ${offer.rosterCuts.team} active ${offer.rosterCuts.team === 1 ? "spot" : "spots"}` : "",
+          offer.rosterCuts.partner ? `trade partner must free ${offer.rosterCuts.partner} active ${offer.rosterCuts.partner === 1 ? "spot" : "spots"}` : "",
+        ].filter(Boolean).join(" and ")}.
+      </p> : null}
     </div>
   );
 }
@@ -119,7 +125,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
               : b.fitScore - a.fitScore || b.value - a.value,
       ),
     targetOwners = [
-      ...new Map(data.targets.map((t) => [t.ownerId, t.ownerName])).entries(),
+      ...data.managers.filter(team => team.id !== data.primaryManagerId).map(team => [team.id, team.name] as const),
     ],
     shopMatches = data.shopMatches
       .filter((match) => match.assetId === shopAsset)
@@ -265,14 +271,14 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
           ) : null}
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
             <div className="flex flex-wrap gap-1 rounded-lg border border-neutral-800 bg-neutral-900 p-1">
-              {["ALL", "QB", "RB", "WR", "TE"].map((f) => (
+              {["ALL", "QB", "RB", "WR", "TE", "PICK"].map((f) => (
                 <button
                   key={f}
                   aria-pressed={position === f}
                   onClick={() => setPosition(f)}
                   className={`rounded-md px-3 py-1.5 text-[11px] ${position === f ? "bg-neutral-700 text-neutral-100" : "text-neutral-500"}`}
                 >
-                  {f === "ALL" ? "All positions" : f}
+                  {f === "ALL" ? "All assets" : f === "PICK" ? "Picks" : f}
                 </button>
               ))}
             </div>
@@ -379,7 +385,14 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
             ))}
             {!visible.length && !data.ktcStale ? (
               <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-6 text-center text-sm text-neutral-500">
-                No reasonable package matches these filters right now.
+                <strong className="block text-neutral-200">{data.targets.length ? "No matches for this selection" : "No recommended offers in the current market"}</strong>
+                <p className="mt-2">{data.targets.length
+                  ? `${data.targets.length} other targets have packages that meet the price, roster and team-fit checks.`
+                  : `The search considered ${data.targetCount} eligible targets using ${data.playerTradeChipCount} players and ${data.pickTradeChipCount} owned picks. Each package needs a reason for both teams and a workable roster after any listed cuts.`}</p>
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                  {data.targets.length ? <button type="button" className="min-h-11 rounded border border-neutral-700 px-3" onClick={() => { setPosition("ALL"); setOwner("ALL"); setTargetFilter(""); }}>Clear filters</button> : null}
+                  <button type="button" className="min-h-11 rounded border border-neutral-700 px-3" onClick={() => setMode("calculator")}>Check a custom offer</button>
+                </div>
               </div>
             ) : null}
           </section>
@@ -389,7 +402,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
               {data.orlandoNeeds.map((n, i) => <div key={n.position} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3"><div className="font-semibold text-neutral-100">Market weakness #{i + 1}: {n.position}</div><div className="mt-1 text-neutral-500">{n.note}</div></div>)}
             </div>
             {partners.length ? <section className="mt-3"><h3 className="font-semibold text-neutral-200">Trade-partner map</h3><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{partners.map(p => <button key={p.id} aria-pressed={owner === p.id} onClick={() => setOwner(p.id)} className="rounded-md bg-neutral-950 p-2.5 text-left hover:bg-neutral-800"><strong className="text-neutral-200">{p.name}</strong><span className="mt-1 block text-neutral-500">Needs {p.needs.join(" / ")} · {p.count} target matches</span></button>)}</div></section> : null}
-            <p className="mt-3">Offer pool: {data.playerTradeChipCount} eligible {data.primaryManagerName} players and {data.pickTradeChipCount} verified owned picks. Packages can return multiple opposing assets and use up to three {data.primaryManagerName} pieces. Both teams must remain within active-roster limits.</p>
+            <p className="mt-3">Offer pool: {data.playerTradeChipCount} eligible {data.primaryManagerName} players and {data.pickTradeChipCount} verified owned picks. Packages can return multiple opposing assets and use up to three {data.primaryManagerName} pieces. Offers that require active roster cuts list the openings each team needs.</p>
           </details>
         </>
       )}

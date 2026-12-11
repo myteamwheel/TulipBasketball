@@ -1,7 +1,8 @@
 "use client";
 import { exportGradeColor, exportGradeLabel, wrapExportText } from "@/lib/tradeImage";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import TradeOutcomeReplay from "./TradeOutcomeReplay";
 import { formatDateTimeEastern, formatPoints, formatSigned, formatPercent } from "@/lib/format";
 import { comparablePointScales, currentOutcomeGrade, tradeWinner, type ReviewAsset, type ReviewSide, type ReviewTrade } from "@/lib/tradeReview";
 export type { ReviewAsset } from "@/lib/tradeReview";
@@ -29,13 +30,7 @@ function AssetDetail({ asset }: { asset: ReviewAsset }) {
 }
 
 export default function TradeReviewCard({ sides, trade, embedded = false }: { sides: ReviewSide[]; trade?: ReviewTrade; embedded?: boolean }) {
-  const [replayPhase, setReplayPhase] = useState<"atTrade" | "current" | null>(null);
   const [shareNote, setShareNote] = useState("");
-  useEffect(() => {
-    if (!replayPhase) return;
-    const timer = window.setTimeout(() => setReplayPhase(replayPhase === "atTrade" ? "current" : null), replayPhase === "atTrade" ? 900 : 1200);
-    return () => window.clearTimeout(timer);
-  }, [replayPhase]);
   const shell = { id: trade?.id ?? "", date: trade?.date ?? "", sides };
   const thenWinner = tradeWinner(shell, "atTrade"), nowWinner = tradeWinner(shell, "current");
   const changed = thenWinner !== nowWinner && thenWinner !== "Unavailable" && nowWinner !== "Unavailable";
@@ -109,21 +104,14 @@ export default function TradeReviewCard({ sides, trade, embedded = false }: { si
     ctx.fillText(shareUrl, 48, y + 64);
     const link = document.createElement('a'); link.href = canvas.toDataURL('image/png'); link.download = 'dynasty-trade-' + trade.id + '.png'; link.click();
   }
-  const replaySide = sides[0];
-  const replayGrade = replaySide ? phaseGrade(replaySide, replayPhase ?? 'current') : null;
-  const replayShare = replayGrade?.balance ? Math.max(0, Math.min(100, 50 + replayGrade.balance.edgePercent / 2)) : 50;
-  const replay = () => {
-    const reduced = document.documentElement.dataset.motion === 'reduced' || document.documentElement.dataset.motion !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) { setShareNote('At trade: ' + thenWinner + '. Now: ' + nowWinner + '.'); return; }
-    setReplayPhase('atTrade');
-  };
   return <section className="trade-review-card" aria-label="Trade comparison">
-    <div className="trade-review-toolbar"><div><span className="trade-eyebrow">Trade comparison</span>{embedded ? <h3>Trade outcome</h3> : <h2>Who got the better deal?</h2>}</div><div className="trade-review-actions"><button type="button" onClick={replay} disabled={replayPhase !== null} aria-label="Replay change from trade date to now">↻ Replay</button>{trade ? <><button type="button" onClick={share}>Share</button><button type="button" onClick={saveImage}>Save image</button></> : null}</div></div>
+    <div className="trade-review-toolbar"><div><span className="trade-eyebrow">Trade comparison</span>{embedded ? <h3>Trade outcome</h3> : <h2>Who got the better deal?</h2>}</div><div className="trade-review-actions">{trade ? <><button type="button" onClick={share}>Share</button><button type="button" onClick={saveImage}>Save image</button></> : null}</div></div>
     {shareNote ? <p role="status" className="trade-share-note">{shareNote}</p> : null}
     <p className="section-freshness">Recorded market refresh: {formatDateTimeEastern(pricedAssets.map(a => a.currentObservedAt).filter((v): v is string => !!v).sort()[0] ?? null)} · Daily KTC quotes show their own date · Historical prices retain their original observation dates.</p>
-    <div className="trade-winner-strip" aria-live="polite"><div className={replayPhase === "atTrade" ? "is-replay-focus" : ""}><span>At trade</span><strong>{thenWinner}</strong></div><span className="trade-winner-arrow" aria-hidden="true">→</span><div className={replayPhase === "current" ? "is-replay-focus" : ""}><span>Now</span><strong>{nowWinner}</strong></div>{changed ? <b className="trade-reversal-badge">{thenWinner === "Even" || nowWinner === "Even" ? "Outcome changed" : "Winner changed"}</b> : null}</div>
+    <div className="trade-winner-strip" aria-live="polite"><div><span>At trade</span><strong>{thenWinner}</strong></div><span className="trade-winner-arrow" aria-hidden="true">→</span><div><span>Now</span><strong>{nowWinner}</strong></div>{changed ? <b className="trade-reversal-badge">{thenWinner === "Even" || nowWinner === "Even" ? "Outcome changed" : "Winner changed"}</b> : null}</div>
+    <TradeOutcomeReplay sides={sides} />
     {pricedAssets.some(asset => asset.outcome) ? <p className="trade-review-caption">Now uses the players selected with used picks. At trade uses the original pick values; later trades are not included.</p> : null}
-    <div className="trade-matrix" role="table" aria-label="Team grades and market edges at trade and now"><div className="trade-matrix-head" role="row"><span role="columnheader">Team</span><span role="columnheader">At trade</span><span role="columnheader">Now</span></div>{sides.map(side => <div className="trade-matrix-row" role="row" key={side.rosterId}><div className="trade-team" role="cell"><span className="trade-avatar" aria-hidden="true">{initials(side.name)}</span><strong>{side.name}</strong></div>{(["atTrade", "current"] as const).map(phase => { const result = phaseGrade(side, phase); return <div key={phase} role="cell" className={"trade-grade " + (result?.result === "WON" ? "trade-positive" : result?.result === "LOST" ? "trade-negative" : "") + (replayPhase === phase ? " is-replay-focus" : "")}><strong>{grade(side, phase)}</strong><span>{result?.balance ? formatSigned(result.balance.adjustedEdge) : "—"} <small>pts</small></span><span>{result?.balance ? formatPercent(result.balance.edgePercent) : "—"}</span>{result?.status === 'INCOMPLETE' ? <div className="trade-grade-missing"><b>{result.missingAssets.length ? (phase === 'atTrade' ? 'Historical prices missing' : 'Current prices missing') : 'No two-sided grade'}</b>{result.missingAssets.length ? <ul>{result.missingAssets.map((label, index) => <li key={index}>{label}</li>)}</ul> : <p>{result.reason}</p>}</div> : null}</div>; })}</div>)}</div>
+    <div className="trade-matrix" role="table" aria-label="Team grades and market edges at trade and now"><div className="trade-matrix-head" role="row"><span role="columnheader">Team</span><span role="columnheader">At trade</span><span role="columnheader">Now</span></div>{sides.map(side => <div className="trade-matrix-row" role="row" key={side.rosterId}><div className="trade-team" role="cell"><span className="trade-avatar" aria-hidden="true">{initials(side.name)}</span><strong>{side.name}</strong></div>{(["atTrade", "current"] as const).map(phase => { const result = phaseGrade(side, phase); return <div key={phase} role="cell" className={"trade-grade " + (result?.result === "WON" ? "trade-positive" : result?.result === "LOST" ? "trade-negative" : "")}><strong>{grade(side, phase)}</strong><span>{result?.balance ? formatSigned(result.balance.adjustedEdge) : "—"} <small>pts</small></span><span>{result?.balance ? formatPercent(result.balance.edgePercent) : "—"}</span>{result?.status === 'INCOMPLETE' ? <div className="trade-grade-missing"><b>{result.missingAssets.length ? (phase === 'atTrade' ? 'Historical prices missing' : 'Current prices missing') : 'No two-sided grade'}</b>{result.missingAssets.length ? <ul>{result.missingAssets.map((label, index) => <li key={index}>{label}</li>)}</ul> : <p>{result.reason}</p>}</div> : null}</div>; })}</div>)}</div>
     <section className="trade-received-packages" aria-label="Complete received packages">
       <h4>What each team received</h4>
       <div className="trade-received-packages-grid">{sides.map(side => <div className="trade-received-package" key={side.rosterId}>
@@ -135,7 +123,6 @@ export default function TradeReviewCard({ sides, trade, embedded = false }: { si
         </ul>
       </div>)}</div>
     </section>
-    <div className={"trade-change-line" + (replayPhase !== null ? " is-replaying" : "")}><span>{replaySide?.name} · {replayPhase === 'atTrade' ? 'At trade' : 'Now'}</span><div className="trade-advantage-track" role="img" aria-label={replayGrade?.balance ? `${replaySide.name} market edge ${formatPercent(replayGrade.balance.edgePercent)}` : 'Advantage unavailable'}><i style={{ width: replayShare + '%' }} /></div><strong>{replayGrade?.balance ? formatSigned(replayGrade.balance.adjustedEdge) + ' pts' : 'Unrated'}</strong></div>
     <p className="trade-review-caption">{gain !== null ? "Advantage change for " + readySide!.name + ": " + formatSigned(gain) + " market points. " : ""}Grades compare received with sent market value after package adjustment. They do not measure fantasy points or team fit.</p>
     {pricedAssets.some(asset => asset.retiredSource) ? <p className="trade-review-caption">Verified retired players without a current price use an estimated value of zero. A current team or fresh market price takes precedence.</p> : null}
     <div className="trade-coverage">{convertedEstimate ? <span className="trade-warning">At-trade grade includes converted DynastyProcess estimates · values can differ from KTC</span> : null}{dailyHistory ? <span className="trade-warning">Prior-day KTC values · daily precision</span> : null}{earlierEstimate ? <span className="trade-warning">Earlier KTC board · estimated at-trade grade</span> : null}{approximate ? <span className="trade-warning">Post-trade price approximation</span> : null}{missingThen ? <span className="trade-warning">At-trade prices missing</span> : null}{missingNow ? <span className="trade-warning">Current prices missing</span> : null}{hasFaab ? <span>FAAB recorded · excluded from grades</span> : null}</div>

@@ -33,7 +33,27 @@ export type ReviewSide = {
   faabReceived?: number;
   grades: { atTrade: TradeGradePhase; current: TradeGradePhase } | null;
 };
-export type ReviewTrade = { id: string; date: string; season?: string; sides: ReviewSide[] };
+export type ReviewTrade = {
+  id: string; date: string; season?: string; sides: ReviewSide[];
+  pointScalesComparable?: boolean; hasConvertedEstimate?: boolean;
+};
+
+export function tradeReviewIndex(trade: ReviewTrade): ReviewTrade {
+  const summarize = (items: ReviewAsset[]) => [...new Set(items.map(asset => asset.assetType))].map(assetType => ({
+    id: assetType, assetType, playerId: null, label: assetType, atTradeValue: null, currentValue: null,
+    atMoveObservedAt: null, atMoveTiming: null,
+  }));
+  return {
+    ...trade,
+    pointScalesComparable: comparablePointScales(trade),
+    hasConvertedEstimate: trade.sides.some(side => [...side.got, ...side.gave].some(asset => asset.historicalDaily?.method === "DYNASTYPROCESS_ESTIMATE")),
+    sides: trade.sides.map(side => ({
+      rosterId: side.rosterId, name: side.name, faabSent: side.faabSent, faabReceived: side.faabReceived,
+      got: summarize(side.got), gave: summarize(side.gave),
+      grades: side.grades ? { atTrade: side.grades.atTrade, current: currentOutcomeGrade(side) ?? side.grades.current } : null,
+    })),
+  };
+}
 export type ReviewSort = "newest" | "winsThen" | "winsNow" | "outcomeNow" | "improved" | "reversals" | "losses" | "largest" | "unequalThen" | "unequalNow" | "equalThen" | "equalNow";
 export type ReviewMetric = "points" | "percent";
 export type ReviewFilters = { team: number | null; season: string; opponent: number | null; asset: "all" | "player" | "pick"; faab: "all" | "yes" | "no" };
@@ -75,7 +95,7 @@ export function currentOutcomeGrade(side: ReviewSide): TradeGradePhase | null {
 
 /** Raw point changes are meaningful only when both periods use the same scale. */
 export function comparablePointScales(trade: ReviewTrade): boolean {
-  return trade.sides.every(side => [...side.got, ...side.gave].every(asset => !asset.historicalDaily || !asset.historicalDaily.method || asset.historicalDaily.method.includes("KTC")));
+  return trade.pointScalesComparable ?? trade.sides.every(side => [...side.got, ...side.gave].every(asset => !asset.historicalDaily || !asset.historicalDaily.method || asset.historicalDaily.method.includes("KTC")));
 }
 
 export function isBalanceSort(sort: ReviewSort): boolean {

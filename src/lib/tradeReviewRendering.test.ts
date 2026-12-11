@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import TradeReviewCard, { type ReviewAsset } from '../components/TradeReviewCard';
 import TradeReviewBoard from '../components/TradeReviewBoard';
+import { coverage, rankTrades, tradeReviewIndex } from './tradeReview';
 import { calculateTradeSideGrades } from './tradeGrades';
 const asset = (id: string, value: number | null): ReviewAsset => ({id,label:id,playerId:null,assetType:'player',atTradeValue:value,currentValue:value,atMoveObservedAt:null,atMoveTiming:null});
 function sides(missing=false) {
@@ -20,10 +21,10 @@ test('trade reviewer identifies the winning recipient and renders both received 
  assert.match(html,/trade-inline-prices/);
  assert.match(html,/At trade/);
  assert.match(html,/Now/);
- assert.match(html,/Replay change from trade date to now/);
+ assert.match(html,/Trade replay timeline/);
 });
 test('trade history renders complete review cards without an expansion step',()=>{
- const html=renderToStaticMarkup(React.createElement(TradeReviewBoard,{trades:[{id:'one',date:'2026-10-31T12:00:00.000Z',sides:sides()}]}));
+ const html=renderToStaticMarkup(React.createElement(TradeReviewBoard,{trades:[{id:'one',date:'2026-10-31T12:00:00.000Z',sides:sides()}],featured:[{id:'one',date:'2026-10-31T12:00:00.000Z',sides:sides()}]}));
  assert.match(html,/trade-result-detail/);
  assert.match(html,/trade-inline-prices/);
  assert.match(html,/Player A/);
@@ -37,7 +38,7 @@ test('main comparison lists every received asset and FAAB without a shortened pr
   {rosterId:2,name:'Other team',got:sent,gave:received,faabSent:17,grades:calculateTradeSideGrades({got:sent,gave:received,faabSent:17})},
  ];
  const html=renderToStaticMarkup(React.createElement(TradeReviewCard,{sides:rows}));
- const matrix=html.slice(html.indexOf('class="trade-matrix"'),html.indexOf('class="trade-change-line'));
+ const matrix=html.slice(html.indexOf('class="trade-matrix"'),html.indexOf('class="trade-coverage'));
  for(const item of [...received,...sent]) assert.ok(matrix.includes(item.label),`Missing ${item.label} from main comparison`);
  assert.match(matrix,/\$17.*FAAB/);
  assert.match(matrix,/aria-label="Receiving team received"/);
@@ -84,7 +85,7 @@ test('used picks and estimated zeroes appear in the main current comparison',()=
  const rows=[{rosterId:1,name:'Team One',got:[acquired],gave:[picked],grades:calculateTradeSideGrades({got:[acquired],gave:[picked]})},{rosterId:2,name:'Team Two',got:[picked],gave:[acquired],grades:calculateTradeSideGrades({got:[picked],gave:[acquired]})}];
  const trade={id:'one',date:'2026-11-04T12:00:00Z',sides:rows};
  const html=renderToStaticMarkup(React.createElement(TradeReviewCard,{sides:rows,trade}));
- const matrix=html.slice(html.indexOf('class="trade-matrix"'),html.indexOf('class="trade-change-line'));
+ const matrix=html.slice(html.indexOf('class="trade-matrix"'),html.indexOf('class="trade-coverage'));
  assert.match(matrix,/Selected Player/);
  assert.match(matrix,/unranked · estimated 0/);
  assert.match(matrix,/<strong>A\+<\/strong>/);
@@ -115,4 +116,15 @@ test('Excel export round-trip remains compatible with the UUID override',async()
  const restored=new ExcelJS.default.Workbook();
  await restored.xlsx.load(bytes);
  assert.equal(restored.worksheets[0].getCell('B2').value,5000);
+});
+
+
+test("the compact trade index keeps coverage and rankings while deferring package details", () => {
+ const rows = sides();
+ const trade = { id: "one", date: "2026-12-01T00:00:00Z", sides: rows };
+ const index = tradeReviewIndex(trade);
+ const filters = { team: null, season: "all", opponent: null, asset: "player", faab: "all" } as const;
+ assert.deepEqual(coverage([index]), coverage([trade]));
+ assert.equal(rankTrades([index], "winsNow", "points", filters)[0].score, rankTrades([trade], "winsNow", "points", filters)[0].score);
+ assert.doesNotMatch(JSON.stringify(index), /Player A|Player B/);
 });

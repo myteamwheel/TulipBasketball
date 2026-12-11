@@ -22,3 +22,10 @@ export function tendencySummary(items:CohortItem[],college:(id:string)=>string|n
 }
 export function conferenceLeans(team:CohortItem[],league:CohortItem[],conference:(r:CohortItem)=>string){const baseline=new Map(distribution(league,conference).map(r=>[r.name,r.share]));return distribution(team,conference).filter(r=>r.name!=='Unknown').map(r=>({...r,leagueShare:baseline.get(r.name)??0,lean:r.share-(baseline.get(r.name)??0)})).sort((a,b)=>b.lean-a.lean);}
 export function returningEventIds(events:{id:string;owner:string;player:string;at:string}[]):Set<string>{const seen=new Set<string>(),returning=new Set<string>(),ids=new Set<string>();for(const e of [...events].sort((a,b)=>a.at.localeCompare(b.at)||a.id.localeCompare(b.id))){if(ids.has(e.id))continue;ids.add(e.id);const key=e.owner+':'+e.player;if(seen.has(key))returning.add(e.id);seen.add(key);}return returning;}
+
+
+export function conferenceCategory(background: { conference: string | null; division: string } | null | undefined, subdivision = false) {
+  if (!background) return "Unknown";
+  if (subdivision || background.division === "FCS") return background.division;
+  return background.conference ?? "Unknown";
+}

@@ -1072,7 +1072,7 @@ function normalizeProjectionRow(row: Record<string, unknown>): WeeklyProjectionR
   };
 }
 
-async function readProjectionDashboardData(includeFreeAgents = false) {
+async function readProjectionDashboardData(includeFreeAgents = false, includeHistory = true) {
   await ensureAnalyticsStorage();
   const state = await getNflState();
   const season = Number(state.season);
@@ -1094,32 +1094,34 @@ async function readProjectionDashboardData(includeFreeAgents = false) {
         game.completed &&
         game.teams.some((gameTeam) => scheduleTeam(gameTeam) === scheduleTeam(team)),
     ) === true;
-  const rosteredPlayers = await currentPlayers(includeFreeAgents);
-  const rosteredById = new Map(
-    rosteredPlayers.map((player) => [player.id, player]),
-  );
-  const rosteredIds = new Set(rosteredPlayers.map((player) => player.id));
-  const currentRaw = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
+  const [rosteredPlayers, currentRaw, historyRaw, availabilityRaw] = await Promise.all([
+    currentPlayers(includeFreeAgents),
+    prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
     SELECT DISTINCT ON ("playerId") *
     FROM "WeeklyProjection"
     WHERE season = ${season} AND week = ${week}
       AND "modelVersion" = 'weekly-consensus-v2.0'
     ORDER BY "playerId", "asOfDate" DESC, "createdAt" DESC
-  `);
-  const historyRaw = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
+  `),
+    includeHistory ? prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
     SELECT DISTINCT ON ("playerId", season, week) *
     FROM "WeeklyProjection"
     WHERE "actualFantasyPoints" IS NOT NULL
       AND "modelVersion" = '${MODEL_VERSION}'
     ORDER BY "playerId", season, week, "asOfDate" DESC, "createdAt" DESC
-  `);
-  const availabilityRaw = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
+  `) : [],
+    prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
     SELECT DISTINCT ON ("playerId") *
     FROM "ProjectionAvailability"
     WHERE season = ${season} AND week = ${week}
       AND "createdAt" >= now() - interval '36 hours'
     ORDER BY "playerId", "asOfDate" DESC, "createdAt" DESC
-  `);
+  `),
+  ]);
+  const rosteredById = new Map(rosteredPlayers.map(player => [player.id, player]));
+  const rosteredIds = new Set(rosteredById.keys());
+  const currentByPlayer = new Map(currentRaw.map(row => [row.playerId, row]));
+  const availabilityByPlayer = new Map(availabilityRaw.map(row => [row.playerId, row]));
   // Protect the active board immediately, including forecasts written before
   // an identity was later marked for review. The next refresh also persists
   // the same explicit EXCLUDED reason through availabilityReason above.
@@ -1144,7 +1146,7 @@ async function readProjectionDashboardData(includeFreeAgents = false) {
     .filter((row) => {
       const player = rosteredById.get(String(row.playerId));
       if (!player || player.mappingStatus !== "MAPPED") return false;
-      const projection = currentRaw.find((candidate) => candidate.playerId === row.playerId);
+      const projection = currentByPlayer.get(row.playerId);
       const hasActualResult = projection?.actualFantasyPoints !== null && projection?.actualFantasyPoints !== undefined;
       const isFresh = projection
         ? new Date(String(projection.createdAt)).getTime() >= Date.now() - 36 * 3600000
@@ -1158,7 +1160,7 @@ async function readProjectionDashboardData(includeFreeAgents = false) {
       return rosteredIds.has(String(row.playerId)) && placement !== "HISTORY_ONLY" && placement !== "CURRENT";
     })
     .map((row) => {
-      const projection = currentRaw.find((candidate) => candidate.playerId === row.playerId);
+      const projection = currentByPlayer.get(row.playerId);
       const hasActualResult = projection?.actualFantasyPoints !== null && projection?.actualFantasyPoints !== undefined;
       let inputs: unknown = row.sourceInputs;
       if (typeof inputs === "string") {
@@ -1199,8 +1201,9 @@ async function readProjectionDashboardData(includeFreeAgents = false) {
       .filter(
         (row) =>
           rosteredById.get(String(row.playerId))?.mappingStatus === "MAPPED" &&
-          availabilityRaw.some((availability) => {
-            if (availability.playerId !== row.playerId) return false;
+          (() => {
+            const availability = availabilityByPlayer.get(row.playerId);
+            if (!availability) return false;
             const hasActualResult =
               row.actualFantasyPoints !== null &&
               row.actualFantasyPoints !== undefined;
@@ -1216,7 +1219,7 @@ async function readProjectionDashboardData(includeFreeAgents = false) {
               isGameComplete(row.nflTeam),
             );
             return placement === "CURRENT" || placement === "CURRENT_LOCKED";
-          }),
+          })(),
       )
       .map(normalizeProjectionRow);
   const history = historyRaw.map(normalizeProjectionRow);
