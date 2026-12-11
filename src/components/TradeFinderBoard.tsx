@@ -92,7 +92,10 @@ function Offer({ offer, teamName }: { offer: TradeFinderOffer; teamName: string 
     </div>
   );
 }
+const RESULT_PAGE_SIZE = 12;
+
 export default function TradeFinderBoard({ data, initialTarget }: { data: TradeFinderData; initialTarget?: string }) {
+  const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
   const [targetFilter, setTargetFilter] = useState(initialTarget ?? "");
   const [mode, setMode] = useState<"targets" | "shop" | "calculator">(
       "targets",
@@ -127,9 +130,15 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
     targetOwners = [
       ...data.managers.filter(team => team.id !== data.primaryManagerId).map(team => [team.id, team.name] as const),
     ],
-    shopMatches = data.shopMatches
-      .filter((match) => match.assetId === shopAsset)
-      .sort((a, b) => b.offer.valueBalance - a.offer.valueBalance),
+    shopMatches = [
+      ...data.shopMatches.filter(match => match.assetId === shopAsset),
+      ...data.targets.flatMap(target => target.offers
+        .filter(offer => offer.give.some(asset => asset.id === shopAsset) &&
+          (offer.give.length > 1 || offer.get.length > 1 || target.position === "PICK" || (offer.rosterCuts?.team ?? 0) + (offer.rosterCuts?.partner ?? 0) > 0))
+        .map(offer => ({ target, offer }))),
+    ].sort((a, b) => (a.offer.rosterCuts?.team ?? 0) + (a.offer.rosterCuts?.partner ?? 0) -
+      (b.offer.rosterCuts?.team ?? 0) - (b.offer.rosterCuts?.partner ?? 0) || b.offer.valueBalance - a.offer.valueBalance)
+      .slice(0, RESULT_PAGE_SIZE),
     partners = [
       ...new Map(
         data.targets.map((t) => [
@@ -227,30 +236,29 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
               className="rounded-xl border border-neutral-800 bg-neutral-900 p-3"
             >
               <summary className="cursor-pointer list-none text-sm font-semibold text-neutral-100">
-                {target.name} from {target.ownerName} · direct match
+                {target.name} from {target.ownerName}
               </summary>
               <div className="mb-2 flex items-center justify-between gap-3">
                 <div>
-                  <Link
+                  {target.position === "PICK" ? <strong>{target.name}</strong> : <Link
                     href={`/players/${target.id}`}
                     className="text-sm font-semibold text-neutral-100 hover:text-emerald-300"
                   >
                     {target.name}
-                  </Link>
+                  </Link>}
                   <div className="text-[10px] text-neutral-600">
                     {target.ownerName} · {target.position} · KTC{" "}
                     {points(target.value)}
                   </div>
                 </div>
-                <div className="text-[10px] text-neutral-500">Direct value match</div>
+                <div className="text-[10px] text-neutral-500">{offer.give.length === 1 && offer.get.length === 1 ? "One-for-one offer" : "Package offer"}</div>
               </div>
               <Offer teamName={data.primaryManagerName} offer={offer} />
             </details>
           ))}
           {shopAsset && !shopMatches.length ? (
             <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-6 text-center text-xs text-neutral-500">
-              No direct player-for-player match is within the current value
-              range. Try another asset or use the calculator for a package.
+              No generated offers use this player. Try another asset or check a custom package in the calculator.
             </div>
           ) : null}
         </section>
@@ -275,7 +283,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
                 <button
                   key={f}
                   aria-pressed={position === f}
-                  onClick={() => setPosition(f)}
+                  onClick={() => { setPosition(f); setVisibleCount(RESULT_PAGE_SIZE); }}
                   className={`rounded-md px-3 py-1.5 text-[11px] ${position === f ? "bg-neutral-700 text-neutral-100" : "text-neutral-500"}`}
                 >
                   {f === "ALL" ? "All assets" : f === "PICK" ? "Picks" : f}
@@ -285,7 +293,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
             <select
               aria-label="Filter targets by team"
               value={owner}
-              onChange={(e) => setOwner(e.target.value)}
+              onChange={(e) => { setOwner(e.target.value); setVisibleCount(RESULT_PAGE_SIZE); }}
               className="h-9 rounded-md border border-neutral-800 bg-neutral-900 px-2 text-xs text-neutral-300"
             >
               <option value="ALL">All teams</option>
@@ -298,7 +306,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
             <select
               aria-label="Sort trade targets"
               value={sort}
-              onChange={(e) => setSort(e.target.value as typeof sort)}
+              onChange={(e) => { setSort(e.target.value as typeof sort); setVisibleCount(RESULT_PAGE_SIZE); }}
               className="h-9 rounded-md border border-neutral-800 bg-neutral-900 px-2 text-xs text-neutral-300"
             >
               <option value="fit">Best fit</option>
@@ -308,9 +316,9 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
             </select>
           </div>
           <section className="space-y-3" aria-label="Trade targets">
-            {targetFilter ? <div className="rounded-lg border border-emerald-900 p-3 text-sm text-neutral-300">Focused on the selected Market Insights player. <button type="button" className="text-emerald-300 underline" onClick={() => setTargetFilter("")}>Show all targets</button>{!visible.length ? <p className="mt-2">No eligible offer is currently available for this player from the selected team. Choose another analyzing team or use the calculator.</p> : null}</div> : null}
-            <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-lg font-semibold text-neutral-100">Best trade targets</h2><p className="text-xs text-neutral-500">{visible.length} matching targets · open a target to see the package and fit evidence.</p></div></div>
-            {visible.map((t, index) => (
+            {targetFilter ? <div className="rounded-lg border border-emerald-900 p-3 text-sm text-neutral-300">Focused on the selected Market Insights player. <button type="button" className="text-emerald-300 underline" onClick={() => { setTargetFilter(""); setVisibleCount(RESULT_PAGE_SIZE); }}>Show all targets</button>{!visible.length ? <p className="mt-2">No eligible offer is currently available for this player from the selected team. Choose another analyzing team or use the calculator.</p> : null}</div> : null}
+            <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-lg font-semibold text-neutral-100">Best trade targets</h2><p className="text-xs text-neutral-500">Showing {Math.min(visibleCount, visible.length)} of {visible.length} matching targets.</p></div></div>
+            {visible.slice(0, visibleCount).map((t, index) => (
               <details
                 key={t.id}
                 open={index === 0}
@@ -322,12 +330,12 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link
+                      {t.position === "PICK" ? <strong>{t.name}</strong> : <Link
                         href={`/players/${t.id}`}
                         className="text-base font-semibold text-neutral-100 hover:text-emerald-300"
                       >
                         {t.name}
-                      </Link>
+                      </Link>}
                       <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[9px] text-neutral-400">
                         {t.position}
                       </span>
@@ -383,6 +391,9 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
                 </div>
               </details>
             ))}
+            {visibleCount < visible.length ? <button type="button" className="min-h-11 rounded border border-neutral-700 px-4 text-sm" onClick={() => setVisibleCount(count => count + RESULT_PAGE_SIZE)}>
+              Show more targets ({Math.min(visibleCount + RESULT_PAGE_SIZE, visible.length)} of {visible.length})
+            </button> : null}
             {!visible.length && !data.ktcStale ? (
               <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-6 text-center text-sm text-neutral-500">
                 <strong className="block text-neutral-200">{data.targets.length ? "No matches for this selection" : "No recommended offers in the current market"}</strong>
@@ -390,7 +401,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
                   ? `${data.targets.length} other targets have packages that meet the price, roster and team-fit checks.`
                   : `The search considered ${data.targetCount} eligible targets using ${data.playerTradeChipCount} players and ${data.pickTradeChipCount} owned picks. Each package needs a reason for both teams and a workable roster after any listed cuts.`}</p>
                 <div className="mt-3 flex flex-wrap justify-center gap-2">
-                  {data.targets.length ? <button type="button" className="min-h-11 rounded border border-neutral-700 px-3" onClick={() => { setPosition("ALL"); setOwner("ALL"); setTargetFilter(""); }}>Clear filters</button> : null}
+                  {data.targets.length ? <button type="button" className="min-h-11 rounded border border-neutral-700 px-3" onClick={() => { setPosition("ALL"); setOwner("ALL"); setTargetFilter(""); setVisibleCount(RESULT_PAGE_SIZE); }}>Clear filters</button> : null}
                   <button type="button" className="min-h-11 rounded border border-neutral-700 px-3" onClick={() => setMode("calculator")}>Check a custom offer</button>
                 </div>
               </div>
@@ -401,7 +412,7 @@ export default function TradeFinderBoard({ data, initialTarget }: { data: TradeF
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {data.orlandoNeeds.map((n, i) => <div key={n.position} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3"><div className="font-semibold text-neutral-100">Market weakness #{i + 1}: {n.position}</div><div className="mt-1 text-neutral-500">{n.note}</div></div>)}
             </div>
-            {partners.length ? <section className="mt-3"><h3 className="font-semibold text-neutral-200">Trade-partner map</h3><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{partners.map(p => <button key={p.id} aria-pressed={owner === p.id} onClick={() => setOwner(p.id)} className="rounded-md bg-neutral-950 p-2.5 text-left hover:bg-neutral-800"><strong className="text-neutral-200">{p.name}</strong><span className="mt-1 block text-neutral-500">Needs {p.needs.join(" / ")} · {p.count} target matches</span></button>)}</div></section> : null}
+            {partners.length ? <section className="mt-3"><h3 className="font-semibold text-neutral-200">Trade-partner map</h3><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{partners.map(p => <button key={p.id} aria-pressed={owner === p.id} onClick={() => { setOwner(p.id); setVisibleCount(RESULT_PAGE_SIZE); }} className="rounded-md bg-neutral-950 p-2.5 text-left hover:bg-neutral-800"><strong className="text-neutral-200">{p.name}</strong><span className="mt-1 block text-neutral-500">Needs {p.needs.join(" / ")} · {p.count} target matches</span></button>)}</div></section> : null}
             <p className="mt-3">Offer pool: {data.playerTradeChipCount} eligible {data.primaryManagerName} players and {data.pickTradeChipCount} verified owned picks. Packages can return multiple opposing assets and use up to three {data.primaryManagerName} pieces. Offers that require active roster cuts list the openings each team needs.</p>
           </details>
         </>
