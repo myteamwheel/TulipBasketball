@@ -1,3 +1,5 @@
+import { recentRead } from "@/lib/recentRead";
+import { tradeReviewIndex } from "@/lib/tradeReview";
 import { priorSupplementalKtc } from "@/lib/supplementalKtc";
 import { priorVerifiedKtcPick, priorVerifiedKtcPlayer } from "@/lib/verifiedKtc";
 import { getDataHealth } from "@/lib/dataHealth";
@@ -54,12 +56,12 @@ function href(filter: TxFilter, page: number) {
 function waiverBid(raw: string) {
   try { const rawValue = (JSON.parse(raw) as { settings?: { waiver_bid?: unknown } }).settings?.waiver_bid; const value = Number(rawValue); return rawValue != null && Number.isFinite(value) && value >= 0 ? value : null; } catch { return null; }
 }
-export default async function TransactionsPage({ searchParams, review = false }: { searchParams: Promise<{ type?: string; page?: string; trade?: string }>; review?: boolean }) {
+async function loadTransactionsPage({ searchParams, review = false }: { searchParams: Promise<{ type?: string; page?: string; trade?: string }>; review?: boolean }) {
   const params = await searchParams;
   const filter: TxFilter = review ? "trade" : params.type === "trade" ? "trade" : params.type === "moves" ? "moves" : "all";
   const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const where: Prisma.TransactionWhereInput = { league: { sleeperId: SLEEPER_LEAGUE_ID }, ...(filter === "trade" ? { type: "trade" } : filter === "moves" ? { type: { not: "trade" } } : {}) };
-  const total = await prisma.transaction.count({ where });
+  const total = review ? 0 : await prisma.transaction.count({ where });
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(requestedPage, totalPages);
   const [storedTransactions, managers, pickMarket] = await Promise.all([
@@ -236,12 +238,25 @@ export default async function TransactionsPage({ searchParams, review = false }:
         got: side.got.map(asset => ({ ...asset, atMoveObservedAt: asset.atMoveObservedAt?.toISOString() ?? null })),
       })),
     }));
+    const byAsset = new Map<string, ReviewTrade[]>();
+    for (const trade of [...trades].reverse()) {
+      const keys = new Set(trade.sides.flatMap(side => side.got.flatMap(asset => [asset.id, asset.playerId ?? asset.id])));
+      for (const key of keys) {
+        const occurrences = byAsset.get(key) ?? [];
+        occurrences.push(trade);
+        byAsset.set(key, occurrences);
+      }
+    }
     for (const trade of trades) for (const side of trade.sides) for (const asset of side.got) {
-      const later = trades.filter(next => next.date > trade.date && next.sides.some(s => s.got.some(a => a.id === asset.id || (asset.outcome?.playerId && a.playerId === asset.outcome.playerId)))).sort((a,b) => a.date.localeCompare(b.date));
-      asset.journey = later.map(next => ({ tradeId: next.id, date: next.date, label: next.sides.map(s => s.name).join(' ↔ ') }));
+      const matches = [...(byAsset.get(asset.id) ?? []), ...(asset.outcome?.playerId ? byAsset.get(asset.outcome.playerId) ?? [] : [])];
+      asset.journey = [...new Set(matches)].filter(next => next.date > trade.date).sort((a,b) => a.date.localeCompare(b.date))
+        .map(next => ({ tradeId: next.id, date: next.date, label: next.sides.map(s => s.name).join(' ↔ ') }));
     }
     const health = await getDataHealth().catch(() => null);
-    return <TradeReviewBoard marketAt={health?.marketAt ?? null} alerts={health?.alerts.map(a => a.message) ?? []} trades={trades} initialTrade={params.trade} historyCoverage={history.seasons.map(s => ({ season: s.season, complete: s.complete, trades: trades.filter(t => t.season === s.season).length }))} checkedAt={history.checkedAt} chainComplete={history.chainComplete} />;
+    return { marketAt: health?.marketAt ?? null, alerts: health?.alerts.map(a => a.message) ?? [], trades,
+      historyCoverage: history.seasons.map(s => ({ season: s.season, complete: s.complete, trades: trades.filter(t => t.season === s.season).length })),
+      checkedAt: history.checkedAt, chainComplete: history.chainComplete };
+
   }
 
   const renderAsset = (item: Asset, tone: "got" | "gave") => <li key={`${tone}:${item.label}`} className="rounded-md border border-neutral-800 bg-neutral-950 px-2.5 py-2">
@@ -262,4 +277,23 @@ export default async function TransactionsPage({ searchParams, review = false }:
     </article>)}</div>
     {totalPages > 1 ? <nav className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-900 p-3"><Link href={review ? `/trade-review?page=${Math.max(1, page - 1)}` : href(filter, Math.max(1, page - 1))} aria-disabled={page <= 1} className={page <= 1 ? "pointer-events-none text-neutral-600" : "text-neutral-200"}>← Newer</Link><span className="text-xs text-neutral-400">{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}</span><Link href={review ? `/trade-review?page=${Math.min(totalPages, page + 1)}` : href(filter, Math.min(totalPages, page + 1))} aria-disabled={page >= totalPages} className={page >= totalPages ? "pointer-events-none text-neutral-600" : "text-neutral-200"}>Older →</Link></nav> : null}
   </div>;
+}
+
+
+export const getTradeReviewData = recentRead(async () => {
+  const result = await loadTransactionsPage({ searchParams: Promise.resolve({}), review: true });
+  if (!("trades" in result)) throw new Error("Trade history did not load");
+  return result;
+}, 120_000);
+
+export default async function TransactionsView({ searchParams, review = false }: {
+  searchParams: Promise<{ type?: string; page?: string; trade?: string }>; review?: boolean;
+}) {
+  if (review) {
+    const [{ trade }, data] = await Promise.all([searchParams, getTradeReviewData()]);
+    const featured = trade ? data.trades.filter(item => item.id === trade) : data.trades.slice(0, 6);
+    return <TradeReviewBoard {...data} trades={data.trades.map(tradeReviewIndex)} featured={featured} initialTrade={trade} />;
+  }
+  const page = await loadTransactionsPage({ searchParams });
+  return "trades" in page ? null : page;
 }

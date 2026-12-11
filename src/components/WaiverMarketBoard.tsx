@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { WaiverMarketRow } from "@/lib/waiverMarket";
 
-const POINTS_FOR_THIS_WEEK = 7;
+
 const PAGE_SIZE = 25;
 
 const points = (value: number | null) =>
@@ -18,15 +18,15 @@ function isActionableThisWeek(row: WaiverMarketRow) {
   return (
     !row.isKickoffLocked &&
     row.projectedPoints !== null &&
-    row.projectedPoints >= POINTS_FOR_THIS_WEEK
+    row.projectedPoints > 0
   );
 }
 
 export default function WaiverMarketBoard({ rows }: { rows: WaiverMarketRow[] }) {
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState("ALL");
-  const [scope, setScope] = useState<"ACTIONABLE" | "ALL">("ACTIONABLE");
-  const [sort, setSort] = useState<"value" | "projection" | "move">("projection");
+  const [scope, setScope] = useState<"ACTIONABLE" | "ALL">("ALL");
+  const [sort, setSort] = useState<"value" | "projection" | "move">("value");
   const [page, setPage] = useState(1);
 
   const filtered = useMemo(
@@ -106,27 +106,29 @@ export default function WaiverMarketBoard({ rows }: { rows: WaiverMarketRow[] })
             aria-pressed={scope === "ACTIONABLE"}
             onClick={() => {
               setScope("ACTIONABLE");
+              setSort("projection");
               resetPage();
             }}
             className={`min-h-11 rounded px-2.5 py-2 text-xs ${scope === "ACTIONABLE" ? "bg-emerald-700 text-white" : "text-neutral-400"}`}
           >
-            Actionable this week
+            Projected this week
           </button>
           <button
             aria-pressed={scope === "ALL"}
             onClick={() => {
               setScope("ALL");
+              setSort("value");
               resetPage();
             }}
             className={`min-h-11 rounded px-2.5 py-2 text-xs ${scope === "ALL" ? "bg-neutral-700 text-white" : "text-neutral-400"}`}
           >
-            All verified candidates
+            Dynasty value
           </button>
         </div>
         <p className="text-xs text-neutral-500">
           {scope === "ACTIONABLE"
-            ? `Showing players with ${POINTS_FOR_THIS_WEEK}+ current projected points. All verified free agents remain available.`
-            : "Includes every verified free agent, including players without a usable current-week role."}
+            ? "Showing players with a positive projection whose games have yet to start."
+            : "Includes injured players and other stashes."}
         </p>
       </div>
 
@@ -195,6 +197,7 @@ export default function WaiverMarketBoard({ rows }: { rows: WaiverMarketRow[] })
                   <div className="text-xs text-neutral-400">
                     {row.position}
                     {row.nflTeam ? ` · ${row.nflTeam}` : ""}
+                    {row.status && row.status !== "Active" ? ` · ${row.status}` : ""}
                   </div>
                 </td>
                 <td className="max-w-64 px-2 py-2 leading-5 text-neutral-300">{row.projectedRole}</td>

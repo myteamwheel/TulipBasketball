@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function WaiversPage() {
   const data = await getWaiverMarket();
+  if (!data.ownershipVerified) return <p role="status">Sleeper ownership could not be verified. Reload to retry the available-player list.</p>;
   const universeIncomplete = data.valuedUniverse < 400;
   const metric = (label: string, value: string | number, green = false) => <div className="rounded-md bg-neutral-950 p-2.5"><div className="text-xs uppercase tracking-wide text-neutral-400">{label}</div><div className={`mt-1 text-lg font-semibold ${green ? "text-emerald-300" : "text-neutral-100"}`}>{value}</div></div>;
   return <div className="min-w-0 space-y-5">

@@ -19,3 +19,27 @@ export function windowMotive(window: string, incoming: AssetEvidence[], outgoing
   }
   return meaningful.some(a => a.isPick || (a.hasProjection && a.needed)) ? "Balanced fit: receives draft flexibility or weekly production at a position of need." : null;
 }
+
+
+export function rosterCutsRequired(current: number, outgoingActive: number, incomingPlayers: number, limit: number): number | null {
+  const postTrade = current - outgoingActive + incomingPlayers;
+  if (postTrade <= limit) return 0;
+  // A conditional offer can preserve or improve an existing overage.
+  // A compliant roster must be able to absorb the deal as proposed.
+  return current > limit && postTrade <= current ? postTrade - limit : null;
+}
+
+export function packageMotive(window: string, incoming: AssetEvidence[], outgoing: AssetEvidence[]): string | null {
+  const outgoingValue = outgoing.reduce((total, asset) => total + asset.value, 0);
+  const defaultMotive = windowMotive(window, incoming, outgoingValue);
+  if (defaultMotive) return defaultMotive;
+  const outgoingWeekly = outgoing.filter(asset => asset.hasProjection && !asset.isPick);
+  if (window === "CONTENDER" && incoming.some(asset => !asset.isPick && asset.hasProjection &&
+    asset.value >= outgoingValue * .5 && outgoingWeekly.length === 0)) {
+    return "Turns draft or development capital into a player with weekly production.";
+  }
+  if (window !== "CONTENDER" && incoming.some(asset => asset.isPick && asset.value >= outgoingValue * .25)) {
+    return "Adds a meaningful draft pick to the return.";
+  }
+  return null;
+}

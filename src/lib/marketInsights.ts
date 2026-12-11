@@ -1,3 +1,4 @@
+import { recentRead } from './recentRead';
 import { prisma } from './prisma';
 import { getAllCurrentRosterEntries } from './queries';
 import { computePlayerMarketData } from './marketMetrics';
@@ -16,7 +17,7 @@ export type TargetRow = {
 export type HoldRow = { id: string; playerId: string; player: string; position: string; age: number|null; team: string; basis: string; start: string; end: string|null; days: number; high: HistoryQuote|null; latest: HistoryQuote|null; drop: number|null; starts: number; points: number; weeks: number; quotes: number };
 export type SaleRow = { playerId: string; player: string; team: string; at: string; transaction: string; horizon: number; sold: HistoryQuote; later: HistoryQuote; change: number };
 export type InsightsData = { asOf: string; lineupChecked: string; targets: TargetRow[]; holds: HoldRow[]; sales: SaleRow[]; profilesAvailable: boolean; managerNames: string[] };
-export async function getMarketInsights(): Promise<InsightsData> {
+async function loadMarketInsights(): Promise<InsightsData> {
   const now=new Date();
   const [entries, history, intervals, profileResult, transactions, captures] = await Promise.all([
     getAllCurrentRosterEntries(), getLeagueHistory(),
@@ -97,3 +98,5 @@ export async function getMarketInsights(): Promise<InsightsData> {
   }
   return {asOf:now.toISOString(),lineupChecked:matchups.checkedAt,targets,holds,sales,profilesAvailable:profileResult.ok,managerNames:[...new Set(entries.map(e=>publicTeamName(e.manager)))].sort()};
 }
+
+export const getMarketInsights = recentRead(loadMarketInsights, 120_000);

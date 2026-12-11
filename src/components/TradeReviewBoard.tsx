@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatDateEastern, formatDateTimeEastern, formatPoints, formatSigned, formatPercent } from "@/lib/format";
 import { coverage, isBalanceSort, rankTrades, type ReviewFilters, type ReviewMetric, type ReviewSort, type ReviewTrade } from "@/lib/tradeReview";
+import DeferredTradeReviewCard from "./DeferredTradeReviewCard";
 import TradeReviewCard from "@/components/TradeReviewCard";
 
 const PAGE_SIZE = 6;
@@ -23,7 +24,7 @@ const validSort = (value: unknown): value is ReviewSort => sortOptions.some(opti
 const validFilters = (value: unknown): value is ReviewFilters => typeof value === "object" && value !== null && "season" in value && "asset" in value && "faab" in value && "team" in value && "opponent" in value;
 const labelScore = (score: number | null, metric: ReviewMetric) => score === null ? "—" : metric === "percent" ? formatPercent(score) : formatSigned(score) + " pts";
 
-export default function TradeReviewBoard({ trades, initialTrade, historyCoverage = [], checkedAt, chainComplete, marketAt = null, alerts = [] }: { marketAt?: string | null; alerts?: string[]; trades: ReviewTrade[]; initialTrade?: string; historyCoverage?: { season: string; complete: boolean; trades: number }[]; checkedAt?: string; chainComplete?: boolean }) {
+export default function TradeReviewBoard({ trades, featured, initialTrade, historyCoverage = [], checkedAt, chainComplete, marketAt = null, alerts = [] }: { marketAt?: string | null; alerts?: string[]; trades: ReviewTrade[]; featured: ReviewTrade[]; initialTrade?: string; historyCoverage?: { season: string; complete: boolean; trades: number }[]; checkedAt?: string; chainComplete?: boolean }) {
   const [sort, setSort] = useState<ReviewSort>("newest");
   const balanceSort = isBalanceSort(sort);
   const mode = sort === "newest" ? "history" : balanceSort ? "balance" : "wins";
@@ -38,13 +39,14 @@ export default function TradeReviewBoard({ trades, initialTrade, historyCoverage
   const seasons = useMemo(() => [...new Set(trades.map(trade => (trade.season ?? new Date(trade.date).getUTCFullYear().toString())))].sort().reverse(), [trades]);
   const totals = useMemo(() => coverage(trades), [trades]);
   const convertedGrades = useMemo(() => trades.filter(trade =>
-    trade.sides.some(side => [...side.got, ...side.gave].some(asset => asset.historicalDaily?.method === "DYNASTYPROCESS_ESTIMATE")) &&
+    trade.hasConvertedEstimate &&
     trade.sides.some(side => side.grades?.atTrade.status === "READY") &&
     trade.sides.every(side => side.grades && side.grades.atTrade.status !== "INCOMPLETE")
   ).length, [trades]);
   const ranked = useMemo(() => rankTrades(trades, sort, metric, filters), [trades, sort, metric, filters]);
   const visible = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const selectedTrade = initialTrade ? trades.find(trade => trade.id === initialTrade) : null;
+  const fullTrades = useMemo(() => new Map(featured.map(trade => [trade.id, trade])), [featured]);
+  const selectedTrade = initialTrade ? fullTrades.get(initialTrade) : null;
   const pageCount = Math.max(1, Math.ceil(ranked.length / PAGE_SIZE));
   const capture = () => {
     previousRects.current = new Map([...listRef.current?.querySelectorAll<HTMLElement>("[data-trade-id]") ?? []].map(node => [node.dataset.tradeId ?? "", node.getBoundingClientRect()]));
@@ -101,7 +103,7 @@ export default function TradeReviewBoard({ trades, initialTrade, historyCoverage
       const trade = row.trade, side = row.side;
       const scoreText = balanceSort ? (metric === "percent" ? formatPercent(row.score).replace(/^\+/, "") : formatPoints(row.score) + " pts") + " gap" : sort === "largest" ? formatPoints(row.score) + " pts total" : metric === "percent" && (sort === "improved" || sort === "reversals") ? formatPercent(row.score).replace("%", " pp") : labelScore(sort === "losses" ? -(row.score ?? 0) : row.score, metric);
       const perspective = sort === "newest" || balanceSort ? "" : sort === "largest" ? " · total adjusted deal size" : side ? " · " + side.name + " perspective" : "";
-      return <article data-trade-id={trade.id} key={trade.id} className="trade-result"><div className="trade-result-summary"><span className="trade-result-rank">{mode !== "history" ? "#" + ((page - 1) * PAGE_SIZE + index + 1) : "↔"}</span><span className="trade-result-main"><h2>{trade.sides.map(item => item.name).join(" ↔ ")}</h2><small>{formatDateEastern(trade.date)}{perspective}</small></span>{sort !== "newest" ? <span className={"trade-result-score" + (sort === "losses" ? " is-loss" : "")}>{scoreText}</span> : null}</div><div className="trade-result-detail"><TradeReviewCard trade={trade} sides={trade.sides} embedded /></div></article>;
+      return <article data-trade-id={trade.id} key={trade.id} className="trade-result"><div className="trade-result-summary"><span className="trade-result-rank">{mode !== "history" ? "#" + ((page - 1) * PAGE_SIZE + index + 1) : "↔"}</span><span className="trade-result-main"><h2>{trade.sides.map(item => item.name).join(" ↔ ")}</h2><small>{formatDateEastern(trade.date)}{perspective}</small></span>{sort !== "newest" ? <span className={"trade-result-score" + (sort === "losses" ? " is-loss" : "")}>{scoreText}</span> : null}</div><div className="trade-result-detail"><DeferredTradeReviewCard id={trade.id} initial={fullTrades.get(trade.id)} /></div></article>;
     })}{!visible.length ? <div className="trade-empty"><strong>No trades match this view.</strong><p>Try another period, team, or asset filter. Trades without the prices needed for this ranking are excluded.</p></div> : null}</div>
     {pageCount > 1 ? <nav className="trade-pagination" aria-label="Trade pages"><button type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>← Previous</button><span>{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, ranked.length)} of {ranked.length}</span><button type="button" disabled={page >= pageCount} onClick={() => setPage(value => value + 1)}>Next →</button></nav> : null}</> : null}
   </div>;

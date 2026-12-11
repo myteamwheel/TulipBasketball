@@ -2,7 +2,7 @@ import { resolveTradeTeam, tradeFinderCacheKey } from "@/lib/tradeTeamSelection"
 import { simulateDynastyBoys } from "@/lib/leagueSimulation";
 import { getDecisionGradePredictiveModels } from "@/lib/predictiveSafety";
 import { getProjectionDashboardData } from "@/lib/weeklyProjection";
-import { boundedTradeFitScore, fitsRoster, windowMotive } from "@/lib/tradeEligibility";
+import { boundedTradeFitScore, packageMotive, rosterCutsRequired } from "@/lib/tradeEligibility";
 import { prisma } from "@/lib/prisma";
 import { SLEEPER_LEAGUE_ID } from "@/lib/config";
 import {
@@ -55,6 +55,7 @@ export type TradeFinderOffer = {
   valueBalance: number;
   packageQuality: "STRONG" | "WORKABLE";
   ownerNeedMatch: string[];
+  rosterCuts?: { team: number; partner: number };
 };
 export type TradeFinderTarget = {
   id: string;
@@ -90,6 +91,7 @@ export type TradeFinderData = {
   ktcObservedAt: string | null;
   pickMarketAvailable: boolean;
   rankingComplete: boolean;
+  targetCount: number;
 };
 type LiveAsset = TradeCalculatorAsset & {
   change30d: number | null;
@@ -124,7 +126,7 @@ function needsForManager(
     .map((row) => row.position);
 }
 function combinations(chips: LiveAsset[]): LiveAsset[][] {
-  const pool = chips.slice(0, 28),
+  const pool = chips,
     result: LiveAsset[][] = pool.map((chip) => [chip]);
   for (let i = 0; i < pool.length; i++)
     for (let j = i + 1; j < pool.length; j++) result.push([pool[i], pool[j]]);
@@ -145,79 +147,49 @@ function cleanAsset(a: LiveAsset): TradeFinderAsset {
   const { id, assetType, name, position, value, slot } = a;
   return { id, assetType, name, position, value, slot };
 }
+const isActivePlayer = (asset: LiveAsset) => asset.assetType === "player" && !["IR", "TAXI"].includes(asset.slot);
+
+function preparePackages(chips: LiveAsset[], strategies: Map<string, StrategyStatus>) {
+  return combinations(chips).map(give => ({
+    give,
+    givePackage: calculatePackageTradeValue(give),
+    active: give.filter(isActivePlayer).length,
+    players: give.filter(asset => asset.assetType === "player").length,
+    strategyBonus: give.reduce((sum, asset) => sum + outgoingAdjustment(strategies.get(asset.id)), 0),
+  }));
+}
 function offerCandidates(
   target: LiveAsset,
-  chips: LiveAsset[],
+  chips: ReturnType<typeof preparePackages>,
   ownerAssets: LiveAsset[],
   ownerNeeds: Position[],
-  strategies: Map<string, StrategyStatus>,
   primaryActive: number,
   ownerActive: number,
   activeLimit: number,
   plausible: (give: LiveAsset[], get: LiveAsset[]) => boolean,
 ): TradeFinderOffer[] {
   const secondaries = ownerAssets
-      .filter(
-        (a) =>
-          a.id !== target.id && !a.isStale && a.value >= 350 && a.value <= 4200,
-      )
-      .sort((a, b) =>
-        a.assetType === b.assetType
-          ? a.value - b.value
-          : a.assetType === "pick"
-            ? -1
-            : 1,
-      )
-      .slice(0, 14),
-    getPackages: LiveAsset[][] = [
-      [target],
-      ...secondaries.map((a) => [target, a]),
-    ],
-    givePackages = combinations(chips),
-    candidates = getPackages
-      .flatMap((get) => {
-        const getPackage = calculatePackageTradeValue(get);
-        return givePackages.map((give) => {
-          const givePackage = calculatePackageTradeValue(give),
-            ratio =
-              getPackage.adjustedValue > 0
-                ? givePackage.adjustedValue / getPackage.adjustedValue
-                : 99,
-            needMatches = [
-              ...new Set(
-                give
-                  .map((a) => a.position)
-                  .filter((p) => ownerNeeds.includes(p as Position)),
-              ),
-            ],
-            containsPick = give.some((a) => a.assetType === "pick"),
-            strategyBonus = give.reduce(
-              (s, a) => s + outgoingAdjustment(strategies.get(a.id)),
-              0,
-            ),
-            rankScore =
-              Math.abs(givePackage.adjustedValue - getPackage.adjustedValue) -
-              needMatches.length * 425 -
-              (containsPick ? 90 : 0) +
-              strategyBonus +
-              Math.max(0, give.length - 2) * 120 +
-              Math.max(0, get.length - 1) * 90;
-          return {
-            give,
-            get,
-            givePackage,
-            getPackage,
-            ownerNeedMatch: needMatches,
-            ratio,
-            rankScore,
-          };
-        });
-      })
-      .filter((c) => {
-        const active = (assets: LiveAsset[]) => assets.filter((asset) => asset.assetType === "player" && asset.slot !== "IR" && asset.slot !== "TAXI").length;
-        return c.ratio >= 0.9 && c.ratio <= 1.16 && fitsRoster(primaryActive, active(c.give), c.get.filter(a => a.assetType === "player").length, activeLimit) && fitsRoster(ownerActive, active(c.get), c.give.filter(a => a.assetType === "player").length, activeLimit) && plausible(c.give, c.get);
-      })
-      .sort((a, b) => a.rankScore - b.rankScore);
+    .filter(asset => asset.id !== target.id && asset.value >= 350 && asset.value <= 5800)
+    .sort((a, b) => a.value - b.value)
+    .slice(0, 22);
+  const candidates = [];
+  for (const get of [[target], ...secondaries.map(asset => [target, asset])]) {
+    const getPackage = calculatePackageTradeValue(get);
+    const incoming = get.filter(asset => asset.assetType === "player").length;
+    const outgoing = get.filter(isActivePlayer).length;
+    for (const { give, givePackage, active, players, strategyBonus } of chips) {
+      const ratio = givePackage.adjustedValue / getPackage.adjustedValue;
+      if (ratio < .88 || ratio > 1.17) continue;
+      const team = rosterCutsRequired(primaryActive, active, incoming, activeLimit);
+      const partner = rosterCutsRequired(ownerActive, outgoing, players, activeLimit);
+      if (team === null || partner === null || !plausible(give, get)) continue;
+      const ownerNeedMatch = [...new Set(give.map(asset => asset.position).filter(position => ownerNeeds.includes(position as Position)))];
+      const rankScore = Math.abs(givePackage.adjustedValue - getPackage.adjustedValue) - ownerNeedMatch.length * 425
+        + strategyBonus + Math.max(0, give.length - 2) * 120 + (get.length - 1) * 90;
+      candidates.push({ give, get, givePackage, getPackage, ownerNeedMatch, ratio, rankScore, rosterCuts: { team, partner } });
+    }
+  }
+  candidates.sort((a, b) => (a.rosterCuts.team + a.rosterCuts.partner) - (b.rosterCuts.team + b.rosterCuts.partner) || a.rankScore - b.rankScore);
   const selected: typeof candidates = [],
     seen = new Set<string>();
   for (const c of candidates) {
@@ -234,7 +206,7 @@ function offerCandidates(
     if (selected.length === 3) break;
   }
   return selected.map(
-    ({ give, get, givePackage, getPackage, ownerNeedMatch, ratio }) => ({
+    ({ give, get, givePackage, getPackage, ownerNeedMatch, ratio, rosterCuts }) => ({
       give: give.map(cleanAsset),
       get: get.map(cleanAsset),
       giveRawValue: givePackage.rawValue,
@@ -246,6 +218,7 @@ function offerCandidates(
       valueBalance: Math.min(ratio, 1 / ratio) * 100,
       packageQuality: ratio >= 0.96 && ratio <= 1.08 ? "STRONG" : "WORKABLE",
       ownerNeedMatch,
+      rosterCuts,
     }),
   );
 }
@@ -264,9 +237,8 @@ function dataConfidence(
   return "LOW";
 }
 export async function buildTradeFinderData(managerId?: string): Promise<TradeFinderData | null> {
-  const defaultManager = await getPrimaryManager();
+  const [defaultManager, allManagers] = await Promise.all([getPrimaryManager(), getAllManagers()]);
   if (!defaultManager) return null;
-  const allManagers = await getAllManagers();
   const selectedId = resolveTradeTeam(allManagers, managerId, defaultManager.id);
   const primary = allManagers.find((manager) => manager.id === selectedId) ?? defaultManager;
   const entries = await getAllCurrentRosterEntries(),
@@ -332,18 +304,37 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
     consensusValue: null, isStale: v.draftMarketStale || v.draftOwnershipStale,
     change30d: null, change30dPercent: null,
   })));
-  const [simulation, models, weekly] = await Promise.all([simulateDynastyBoys(), getDecisionGradePredictiveModels(playerIds), getProjectionDashboardData()]);
+  const [simulation, models, weekly] = await Promise.all([
+    simulateDynastyBoys(), getDecisionGradePredictiveModels(playerIds), getProjectionDashboardData(false, false).catch(() => null),
+  ]);
   const windows = new Map(simulation.rows.map(row => [row.managerId, row.window]));
-  const projected = new Set(weekly.current.filter(row => row.projectedFantasyPoints > 0).map(row => row.playerId));
+  const projected = new Set((weekly?.current ?? []).filter(row => row.projectedFantasyPoints > 0).map(row => row.playerId));
   const eligible = (asset: LiveAsset) => {
     if (asset.isStale) return false;
     if (asset.assetType === "pick") return true;
     const model = models.get(asset.id);
-    const prospect = model?.draftYear != null && model.draftYear >= weekly.season - 1 && (model.draftRound ?? 99) <= 3;
-    return !!asset.nflTeam && (projected.has(asset.id) || prospect);
+    const prospect = model?.draftYear != null && model.draftYear >= Number(weekly?.season ?? league?.season ?? new Date().getFullYear()) - 1 && (model.draftRound ?? 99) <= 3;
+    return !!asset.nflTeam && (projected.has(asset.id) || prospect || asset.value >= 2200);
   };
-  const activeCount = (managerId: string) => entries.filter(entry => entry.managerId === managerId && !["IR", "TAXI"].includes(slotMap.get(`${managerId}:${entry.playerId}`) ?? "BENCH")).length;
-  const motive = (managerId: string, incoming: LiveAsset[], outgoing: LiveAsset[]) => windowMotive(windows.get(managerId) ?? "MIDDLE", incoming.map(a => ({isPick: a.assetType === "pick", age: models.get(a.id)?.age ?? null, position: a.position, hasProjection: projected.has(a.id), value: a.value, needed: needsForManager(managerId, valuations).includes(a.position as Position)})), outgoing.reduce((sum,a) => sum + a.value, 0));
+  const activeCounts = new Map<string, number>();
+  for (const entry of entries) {
+    if (!["IR", "TAXI"].includes(slotMap.get(`${entry.managerId}:${entry.playerId}`) ?? "BENCH")) {
+      activeCounts.set(entry.managerId, (activeCounts.get(entry.managerId) ?? 0) + 1);
+    }
+  }
+  const activeCount = (id: string) => activeCounts.get(id) ?? 0;
+  const managerNeeds = new Map(managers.map(manager => [manager.id, needsForManager(manager.id, valuations)]));
+  const evidence = (managerId: string, asset: LiveAsset) => ({
+    isPick: asset.assetType === "pick",
+    age: models.get(asset.id)?.age ?? null,
+    position: asset.position,
+    hasProjection: projected.has(asset.id),
+    value: asset.value,
+    needed: managerNeeds.get(managerId)?.includes(asset.position as Position) ?? false,
+  });
+  const motive = (managerId: string, incoming: LiveAsset[], outgoing: LiveAsset[]) => packageMotive(
+    windows.get(managerId) ?? "MIDDLE", incoming.map(asset => evidence(managerId, asset)), outgoing.map(asset => evidence(managerId, asset)),
+  );
   const plausible = (ownerId: string, give: LiveAsset[], get: LiveAsset[]) => !!motive(primary.id, get, give) && !!motive(ownerId, give, get);
   const primaryPlayers = assets
       .filter((a) => a.managerId === primary.id)
@@ -370,53 +361,42 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
         note: `#${rank} of ${valuations.length} in start-eligible ${position} market capital${rankingComplete ? "" : " · provisional because some league players lack KTC"}`,
       })),
     ktcStale = marketStatuses.KTC.stale,
-    targetUniverse = [...assets, ...allPickAssets].filter(eligible);
+    targetUniverse = [...assets, ...allPickAssets].filter(asset => eligible(asset) && strategies.get(asset.id) !== "AVOID");
+  const prepared = ktcStale ? [] : preparePackages(chips, strategies);
+  const protectedStarter = (asset: LiveAsset) => asset.position === "QB" && asset.slot === "STARTER" &&
+    windows.get(asset.managerId) === "CONTENDER" && managerPositionRank(asset.managerId, "QB", valuations) <= 4;
+  const targetPool = targetUniverse.filter(asset => asset.managerId !== primary.id && asset.value >= 1500
+    && (asset.assetType === "pick" || POSITIONS.includes(asset.position as Position)) && !protectedStarter(asset));
+  const availableByManager = new Map(managers.map(manager => [manager.id, targetUniverse.filter(asset => asset.managerId === manager.id && !protectedStarter(asset))]));
   const targets = ktcStale
     ? []
-    : assets
-        .filter(
-          (a) =>
-            a.managerId !== primary.id &&
-            eligible(a) &&
-            POSITIONS.includes(a.position as Position) &&
-            !!a.nflTeam &&
-            a.value >= 1700 &&
-            strategies.get(a.id) !== "AVOID",
-        )
+    : targetPool
         .map((target) => {
           const position = target.position as Position,
-            ownerNeeds = needsForManager(target.managerId, valuations),
+            ownerNeeds = managerNeeds.get(target.managerId) ?? [],
             ownerValuation = valuations.find(
               (v) => v.managerId === target.managerId,
             ),
-            ownerPosRank = managerPositionRank(
-              target.managerId,
-              position,
-              valuations,
-            ),
+            ownerPosRank = target.assetType === "pick" ? 0 : managerPositionRank(target.managerId, position, valuations),
             ownerHasSurplus =
-              ownerPosRank <= 4 &&
+              ownerPosRank > 0 && ownerPosRank <= 4 &&
               (ownerValuation?.positionalDepthValue[position] ?? 0) >= 1500,
-            ownerAssets = targetUniverse.filter(
-              (a) => a.managerId === target.managerId,
-            ),
+            ownerAssets = availableByManager.get(target.managerId) ?? [],
             primaryActive = activeCount(primary.id),
             ownerActive = activeCount(target.managerId),
             offers = offerCandidates(
               target,
-              chips,
+              prepared,
               ownerAssets,
               ownerNeeds,
-              strategies,
               primaryActive,
               ownerActive,
               activeRosterLimit,
               (give, get) => plausible(target.managerId, give, get),
             );
-          if (ownerPosRank <= 4 && target.position === "QB" && target.slot === "STARTER") return null;
           if (!offers.length) return null;
           const tags: string[] = [];
-          const rank = managerPositionRank(primary.id, position, valuations);
+          const rank = target.assetType === "pick" ? 0 : managerPositionRank(primary.id, position, valuations);
           let score = 35 + targetAdjustment(strategies.get(target.id));
           score += Math.max(0, Math.min(24, (rank - 3) * 3));
           if (rank >= 8) tags.push(`${publicTeamName(primary)} #${rank} ${position}`);
@@ -438,6 +418,7 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
             tags.push(`Owner strong/deep at ${position}`);
           }
           const best = offers[0];
+          score -= (best.rosterCuts?.team ?? 0) * 3 + (best.rosterCuts?.partner ?? 0) * 4;
           if (best.packageQuality === "STRONG") score += 10;
           if (best.ownerNeedMatch.length) {
             score += 7;
@@ -479,7 +460,7 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
             confidence,
             tags: [...new Set(tags)].slice(0, 5),
             ownerNeeds,
-            why: `${motive(primary.id, best.get as LiveAsset[], best.give as LiveAsset[])} ${target.managerName}: ${motive(target.managerId, best.give as LiveAsset[], best.get as LiveAsset[])} ${position} is a market weakness for ${publicTeamName(primary)} at #${rank} by start-eligible dynasty capital${rankingComplete ? "" : " (provisional)"}. ${target.managerName}'s weakest market-capital groups include ${ownerNeeds.join(" / ")}. ${movementText}.`,
+            why: `${motive(primary.id, best.get as LiveAsset[], best.give as LiveAsset[])} ${target.managerName}: ${motive(target.managerId, best.give as LiveAsset[], best.get as LiveAsset[])} ${rank ? `${publicTeamName(primary)} ranks #${rank} at ${position} in start-eligible dynasty capital${rankingComplete ? "" : " (provisional)"}.` : "The pick adds draft flexibility."} ${target.managerName}'s weakest market-capital groups include ${ownerNeeds.join(" / ")}. ${movementText}.`,
             offers,
           } satisfies TradeFinderTarget;
         })
@@ -499,12 +480,12 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
     ? []
     : playerChips.flatMap((give) =>
         assets
-          .filter((get) => get.managerId !== primary.id && eligible(get) && fitsRoster(activeCount(primary.id), ["IR", "TAXI"].includes(give.slot) ? 0 : 1, 1, activeRosterLimit) && fitsRoster(activeCount(get.managerId), ["IR", "TAXI"].includes(get.slot) ? 0 : 1, 1, activeRosterLimit) && plausible(get.managerId, [give], [get]) && get.assetType === "player" && get.value >= 500)
+          .filter((get) => get.managerId !== primary.id && eligible(get) && !protectedStarter(get) && strategies.get(get.id) !== "AVOID" && get.value >= 500 && rosterCutsRequired(activeCount(primary.id), Number(isActivePlayer(give)), 1, activeRosterLimit) === 0 && rosterCutsRequired(activeCount(get.managerId), Number(isActivePlayer(get)), 1, activeRosterLimit) === 0 && plausible(get.managerId, [give], [get]))
           .map((get) => {
             const givePackage = calculatePackageTradeValue([give]);
             const getPackage = calculatePackageTradeValue([get]);
             const ratio = givePackage.adjustedValue / Math.max(1, getPackage.adjustedValue);
-            const ownerNeeds = needsForManager(get.managerId, valuations);
+            const ownerNeeds = managerNeeds.get(get.managerId) ?? [];
             const offer: TradeFinderOffer = {
               give: [cleanAsset(give)], get: [cleanAsset(get)],
               giveRawValue: givePackage.rawValue, getRawValue: getPackage.rawValue,
@@ -533,7 +514,9 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
   return {
     computedAt: new Date().toISOString(),
     targets,
-    shopMatches,
+    shopMatches: [...shopMatches, ...targets.flatMap(target => target.offers
+      .filter(offer => offer.give.length > 1 || offer.get.length > 1 || offer.get[0]?.assetType === "pick" || (offer.rosterCuts?.team ?? 0) + (offer.rosterCuts?.partner ?? 0) > 0)
+      .flatMap(offer => offer.give.filter(asset => asset.assetType === "player").map(asset => ({ assetId: asset.id, target: { ...target, offers: [] }, offer }))))],
     orlandoNeeds,
     playerTradeChipCount: playerChips.length,
     pickTradeChipCount: pickChips.length,
@@ -546,6 +529,7 @@ export async function buildTradeFinderData(managerId?: string): Promise<TradeFin
     ktcObservedAt: marketStatuses.KTC.observedAt,
     pickMarketAvailable: !!pickOwnership && pickMarket.length > 0,
     rankingComplete,
+    targetCount: targetPool.length,
   };
 }
 
@@ -563,9 +547,8 @@ export async function refreshTradeFinderCache(managerId?: string): Promise<Trade
 }
 
 export async function getTradeFinderData(managerId?: string): Promise<TradeFinderData | null> {
-  const defaultManager = await getPrimaryManager();
+  const [defaultManager, managers] = await Promise.all([getPrimaryManager(), getAllManagers()]);
   if (!defaultManager) return null;
-  const managers = await getAllManagers();
   const selectedId = resolveTradeTeam(managers, managerId, defaultManager.id);
   await ensureTradeFinderCache();
   const rows = await prisma.$queryRawUnsafe<Array<{ data: TradeFinderData; computedAt: Date }>>(`SELECT data, "computedAt" FROM "TradeFinderCache" WHERE id=$1 LIMIT 1`, tradeFinderCacheKey(selectedId));
