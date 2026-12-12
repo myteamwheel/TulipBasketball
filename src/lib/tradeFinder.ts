@@ -1,11 +1,11 @@
-import { resolveTradeTeam, tradeFinderCacheKey } from "@/lib/tradeTeamSelection";
+import { resolveTradeTeam, tradeFinderCacheKey, tradeSnapshotIsReusable } from "@/lib/tradeTeamSelection";
 import { recentRead } from "@/lib/recentRead";
 import { getCachedDynastyBoysSimulation } from "@/lib/leagueSimulation";
 import { getDecisionGradePredictiveModels } from "@/lib/predictiveSafety";
 import { getProjectionDashboardData } from "@/lib/weeklyProjection";
 import { boundedTradeFitScore, packageMotive, preservesStartingQuarterbacks, rosterCutsRequired } from "@/lib/tradeEligibility";
 import { prisma } from "@/lib/prisma";
-import { SLEEPER_LEAGUE_ID } from "@/lib/config";
+import { MARKET_SOURCE_MAX_AGE_MS, SLEEPER_LEAGUE_ID } from "@/lib/config";
 import {
   getAllCurrentRosterEntries,
   getAllManagers,
@@ -88,6 +88,7 @@ export type TradeFinderData = {
   calculatorAssets: TradeCalculatorAsset[];
   ktcStale: boolean;
   ktcObservedAt: string | null;
+  ktcSourceUpdatedAt?: string | null;
   pickMarketAvailable: boolean;
   rankingComplete: boolean;
   targetCount: number;
@@ -533,6 +534,7 @@ export async function buildTradeFinderData(managerId?: string, freshInputs = fal
     calculatorAssets,
     ktcStale,
     ktcObservedAt: marketStatuses.KTC.observedAt,
+    ktcSourceUpdatedAt: marketStatuses.KTC.sourceUpdatedAt,
     pickMarketAvailable: valuations.some(value => value.draftMarketAvailable && !value.draftMarketStale && !value.draftOwnershipStale),
     rankingComplete,
     targetCount: targetPool.length,
@@ -557,7 +559,31 @@ export async function getTradeFinderData(managerId?: string): Promise<TradeFinde
   if (!defaultManager) return null;
   const selectedId = resolveTradeTeam(managers, managerId, defaultManager.id);
   await ensureTradeFinderCache();
-  const rows = await prisma.$queryRawUnsafe<Array<{ data: TradeFinderData; computedAt: Date }>>(`SELECT data, "computedAt" FROM "TradeFinderCache" WHERE id=$1 LIMIT 1`, tradeFinderCacheKey(selectedId));
-  if (rows[0] && Date.now() - new Date(rows[0].computedAt).getTime() < 24 * 3600000) return { ...rows[0].data, computedAt: rows[0].computedAt.toISOString() };
-  return refreshTradeFinderCache(selectedId, false);
+  const [rows, latestRun] = await Promise.all([
+    prisma.$queryRaw<Array<{ data: TradeFinderData; computedAt: Date }>>`
+      SELECT data, "computedAt" FROM "TradeFinderCache" WHERE id = ${tradeFinderCacheKey(selectedId)}
+    `,
+    prisma.refreshRun.findFirst({
+      where: {
+        league: { sleeperId: SLEEPER_LEAGUE_ID },
+        finishedAt: { not: null },
+        OR: [{ sleeperSyncOk: true }, { ktcSyncOk: true }],
+      },
+      orderBy: { startedAt: "desc" },
+      select: { startedAt: true },
+    }),
+  ]);
+  const row = rows[0];
+  const now = Date.now();
+  const latestRefreshStartedAt = latestRun?.startedAt.getTime() ?? 0;
+  if (row && tradeSnapshotIsReusable({
+    // This is when inputs finished building, not when the row was written.
+    computedAt: Date.parse(row.data.computedAt),
+    marketAt: Date.parse(row.data.ktcSourceUpdatedAt ?? row.data.ktcObservedAt ?? ""),
+    marketStale: row.data.ktcStale,
+  }, { now, latestRefreshStartedAt, marketMaxAgeMs: MARKET_SOURCE_MAX_AGE_MS })) {
+    return row.data;
+  }
+  // A just-completed refresh can supersede the in-process inputs as well.
+  return refreshTradeFinderCache(selectedId, now - latestRefreshStartedAt < 120_000);
 }

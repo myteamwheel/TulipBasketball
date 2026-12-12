@@ -21,3 +21,8 @@ export function selectedCutCost(plan: ReturnType<typeof rosterCutPlan>, selected
   if (candidates.length !== plan.required || candidates.some(player => player.value === null)) return null;
   return candidates.reduce((sum, player) => sum + (player.value ?? 0), 0);
 }
+
+
+export function tradeEdgeVersusKeepingRoster(packageEdge: number, tradeCutCost: number | null, keepCutCost: number | null) {
+  return tradeCutCost === null || keepCutCost === null ? null : packageEdge + keepCutCost - tradeCutCost;
+}

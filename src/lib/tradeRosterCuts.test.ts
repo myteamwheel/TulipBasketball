@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rosterCutPlan, selectedCutCost, type ActiveTradeRoster } from "./tradeRosterCuts";
+import { rosterCutPlan, selectedCutCost, tradeEdgeVersusKeepingRoster, type ActiveTradeRoster } from "./tradeRosterCuts";
 
 const roster: ActiveTradeRoster = {
   active: 5,
@@ -31,4 +31,18 @@ test("an empty cut list has zero cost when the trade fits", () => {
   const plan = rosterCutPlan(roster, [{ id: "a", assetType: "player" }], [], 4);
   assert.equal(plan.required, 0);
   assert.equal(selectedCutCost(plan, []), 0);
+});
+
+
+test("isolates the cost caused by the trade from cuts needed to keep an over-limit roster", () => {
+  const limit = 3;
+  const keep = rosterCutPlan(roster, [], [], limit);
+  const trade = rosterCutPlan(roster, [{ id: "a", assetType: "player" }], [], limit);
+  assert.deepEqual(keep.suggested, ["a", "b"]);
+  assert.deepEqual(trade.suggested, ["b"]);
+  const keepCost = selectedCutCost(keep, keep.suggested);
+  const tradeCost = selectedCutCost(trade, trade.suggested);
+  assert.equal(tradeEdgeVersusKeepingRoster(76, tradeCost, keepCost), 776);
+  assert.equal(tradeEdgeVersusKeepingRoster(76, tradeCost, null), null);
+  assert.equal(tradeEdgeVersusKeepingRoster(76, 900, 0), -824);
 });
