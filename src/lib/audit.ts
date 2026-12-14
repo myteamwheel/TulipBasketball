@@ -363,7 +363,7 @@ function recommendations(team: AuditTeam) {
   rows.push({
     kind: "WATCH",
       title: `Monitor ${weakest.position} depth`,
-      detail: `Orlando Oswalds rank #${weakest.rank} in start-eligible ${weakest.position} market strength. Use waivers and trade offers only when they improve the actual lineup or preserve value.`,
+      detail: `Orlando Oswalds rank #${weakest.rank} in active roster ${weakest.position} market strength. Use waivers and trade offers only when they improve the actual lineup or preserve value.`,
   });
   rows.push({
     kind: "KEEP",

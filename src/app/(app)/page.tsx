@@ -1,3 +1,4 @@
+import { availabilityFlag } from "@/lib/teamOutlook";
 import { irEligible, taxiDeadlineLabel } from "@/lib/rosterChecks";
 import { getDecisionGradePredictiveModels } from "@/lib/predictiveSafety";
 export const metadata = { title: "My Team · Dynasty Boys" };
@@ -222,7 +223,7 @@ export default async function HomePage() {
       (p) => marketMix.get(p.id)?.consensusValue !== null,
     ).length,
     provisional = "#",
-    lineupProblems = rows.filter((row) => row.slot === "STARTER" && /out|ir|pup|doubt/i.test(row.status ?? "")),
+    lineupProblems = rows.filter((row) => row.slot === "STARTER" && availabilityFlag(catalog[roster.find(player => player.id === row.id)!.sleeperId]?.injury_status || row.status)),
     illegalIr = rows.filter((row) => row.slot === "IR" && irEligible(catalog[roster.find(player => player.id === row.id)!.sleeperId]?.injury_status || row.status, league.settings) === false),
     taxi = taxiDeadlineLabel(Number(league.settings.taxi_deadline), league.status === "in_season"),
     topSell = rows.filter((row) => row.signal === "SELL_HIGH" && row.signalConfidence !== "LOW").sort((a, b) => (b.signalScore ?? 0) - (a.signalScore ?? 0))[0],
