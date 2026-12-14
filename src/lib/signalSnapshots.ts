@@ -1,4 +1,4 @@
-import type { SignalResult } from "@/lib/signals";
+import { holdThroughDip, type SignalResult } from "@/lib/signals";
 
 export type StoredSignalRow = {
   playerId: string;
@@ -54,10 +54,10 @@ export function materializeStoredSignalResults(
     if (reasonCodes.length !== parsed.length) return null;
 
     results.set(row.playerId, {
-      signal: row.signal as SignalResult["signal"],
+      signal: row.signal === "BUY_LOW" ? "HOLD" : row.signal as SignalResult["signal"],
       score: row.score,
       confidence: row.confidence as SignalResult["confidence"],
-      reasonCodes,
+      reasonCodes: row.signal === "BUY_LOW" ? [holdThroughDip, ...reasonCodes] : reasonCodes,
     });
   }
 

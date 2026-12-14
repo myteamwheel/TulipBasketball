@@ -86,3 +86,14 @@ export async function getPlayerCatalog():Promise<Record<string,SleeperPlayer>>{
   });
   return request;
 }
+
+export async function getSleeperProjectionLines(season: number, week: number) {
+  return getJson<Record<string, Record<string, number>>>(`${BASE}/projections/nfl/regular/${season}/${week}`);
+}
+export type BracketGame = {
+  m: number; r: number; p?: number; t1: number | null; t2: number | null;
+  t1_from?: { w?: number }; t2_from?: { w?: number }; w: number | null;
+};
+export async function getWinnersBracket(leagueId: string) {
+  return getJson<BracketGame[]>(`${BASE}/league/${leagueId}/winners_bracket`);
+}

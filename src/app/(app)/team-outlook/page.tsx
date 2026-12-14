@@ -4,7 +4,7 @@ import { getAllCurrentRosterEntries, getAllManagers, getPrimaryManager } from "@
 import { getLatestSlotMap } from "@/lib/teamMetrics";
 import { computeMarketDataForPlayers } from "@/lib/metrics";
 import { getCachedDynastyBoysSimulation } from "@/lib/leagueSimulation";
-import { formatDateTimeEastern, formatPoints, formatProbability } from "@/lib/format";
+import { formatDateTimeEastern, formatPoints, formatSeasonOdds } from "@/lib/format";
 import { POSITION_STARTER_COUNTS } from "@/lib/config";
 import { assessPositionOutlook, strategySummary, TEAM_OUTLOOK_POSITIONS, type TeamWindow } from "@/lib/teamOutlook";
 import { prisma } from "@/lib/prisma";
@@ -51,7 +51,7 @@ export default async function TeamOutlookPage() {
       : Promise.resolve([]),
   ]);
   const profileByPlayer = new Map(profiles.map((profile) => [profile.playerId, profile]));
-  const asOf = simulation.inputRefreshAt ? new Date(simulation.inputRefreshAt) : new Date();
+  const asOf = new Date(simulation.checkedAt);
   const entriesByManager = new Map<string, typeof entries>();
   for (const entry of entries) {
     const roster = entriesByManager.get(entry.managerId) ?? [];
@@ -92,7 +92,7 @@ export default async function TeamOutlookPage() {
     }
     return {
       managerId,
-      name: manager ? publicTeamName(manager) : managerById.has(managerId) ? publicTeamName(managerById.get(managerId)!) : simulationByManager.get(managerId)?.teamName ?? "Unknown team",
+      name: manager ? publicTeamName(manager) : managerById.has(managerId) ? publicTeamName(managerById.get(managerId)!) : "Unknown team",
       roster,
       freshCount,
       simulation: simulationByManager.get(managerId),
@@ -115,8 +115,8 @@ export default async function TeamOutlookPage() {
     );
     ranked.forEach((team, index) => positionRanks.set(`${team.managerId}:${position}`, { rank: index + 1, comparableTeams: ranked.length }));
   }
-  const coverage = Math.round(simulation.weeklyProjectionCoverage * 100);
-  const evidence = Math.round(simulation.evidenceWeight * 100);
+  const complete = simulation.rows.filter(t => t.lineup.projection !== null).length;
+  const cutoff = simulation.rows.map(t => t.record?.wins ?? 0).sort((a,b) => b-a)[simulation.context.playoffTeams - 1];
 
   return (
     <div className="min-w-0 space-y-6">
@@ -135,9 +135,14 @@ export default async function TeamOutlookPage() {
         </div>
       </section>
 
-      <div className={`rounded-lg border p-3 text-sm leading-5 ${coverage < 75 ? "border-amber-900/70 bg-amber-950/20 text-amber-200" : "border-neutral-800 bg-neutral-900 text-neutral-300"}`}>
-        <strong>{coverage < 75 ? "Provisional" : "Current"} {simulation.projectionSeason} Week {simulation.projectionWeek} outlook · {coverage}% projection status coverage.</strong>
-        <details className="mt-1 text-xs"><summary className="cursor-pointer">Model coverage and inputs</summary><p className="mt-2">Estimates retain {evidence}% of the simulation&apos;s team-specific signal, with {100 - evidence}% blended toward league-average probabilities. Inputs use the latest completed refresh{simulation.inputRefreshAt ? ` (${formatDateTimeEastern(simulation.inputRefreshAt)})` : ""}{simulation.inputRefreshStatus && simulation.inputRefreshStatus !== "SUCCESS" ? `, which was ${simulation.inputRefreshStatus.toLowerCase().replaceAll("_", " ")}` : ""}. These are model probabilities, not betting odds.</p></details>
+      <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-3 text-sm leading-5 text-neutral-300">
+        <strong>{simulation.standingsAvailable ? `${simulation.projectionSeason} · Standings through Week ${simulation.completedWeeks} · ${simulation.context.playoffTeams} playoff spots` : "Sleeper standings unavailable"}</strong>
+        <p className="mt-1 text-xs">Checked {formatDateTimeEastern(simulation.checkedAt)}. {simulation.active && `Week ${simulation.projectionWeek} projections cover every starter on ${complete} of ${teams.length} teams.`} {simulation.remaining > 0 && "Odds use settled records. Scores in progress do not change them until Sleeper updates the standings."}</p>
+        {!simulation.ready && <p className="mt-1 text-amber-500">Forecasts are paused until the standings, schedule and playoff field can be verified.</p>}
+        <details className="mt-2 text-xs"><summary className="cursor-pointer">How scores and odds are calculated</summary>
+          <p className="mt-2">Scored points come directly from the Sleeper matchup. The full-game estimate applies league scoring to available Sleeper stat projections for the submitted starters, including completed games. It is separate from the weekly start/sit board. A missing starter projection leaves the total blank.</p>
+          <p className="mt-2">Power rank blends regular-season points per game with the best eligible projected lineup, weighted like three games. An incomplete lineup uses season scoring alone. {simulation.iterations.toLocaleString("en-US")} simulations use the remaining matchups, points for as the tiebreaker and the confirmed playoff bracket when available. Only confirmed results and mathematical locks display 0% or 100%.</p>
+        </details>
       </div>
 
       <section className="space-y-3">
@@ -162,17 +167,24 @@ export default async function TeamOutlookPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="font-semibold text-neutral-100">{team.name}{own ? <span className="ml-2 text-xs text-emerald-700">Your team</span> : null}</h3>
-                      <p className="mt-1 text-xs text-neutral-500">{windowLabel(result.window)} · power rank #{result.powerRank}/12</p>
+                      <p className="mt-1 text-xs text-neutral-500">{result.record && <strong>{result.record.wins}–{result.record.losses}{result.record.ties ? `–${result.record.ties}` : ""} · </strong>}{result.status}{result.powerRank && ` · Power rank #${result.powerRank}/${teams.length}`}</p>
                     </div>
                     <Link href={`/league/${team.managerId}`} className="text-xs text-emerald-700 underline-offset-2 hover:underline">Roster →</Link>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 text-center">
-                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Playoff chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{formatProbability(result.playoffProbability)}</div></div>
-                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Title chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{formatProbability(result.championshipProbability)}</div></div>
-                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Expected wins</div><div className="font-medium text-neutral-100">{result.expectedWins.toFixed(1)}</div></div>
-                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Projected weekly points</div><div className="font-medium text-neutral-100">{result.projectedWeeklyPoints.toFixed(1)}</div></div>
+                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Playoff chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{formatSeasonOdds(result.playoffProbability, result.status, "playoff")}</div></div>
+                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Title chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{formatSeasonOdds(result.championshipProbability, result.status, "title")}</div></div>
+                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Expected wins</div><div className="font-medium text-neutral-100">{result.expectedWins?.toFixed(1) ?? "—"}</div></div>
+                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Season points/game</div><div className="font-medium text-neutral-100">{result.ppg?.toFixed(1) ?? "—"}</div></div>
+                    {simulation.active && <>
+                      <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Week {simulation.projectionWeek} scored</div><div className="font-medium text-neutral-100">{result.lineup.scored?.toFixed(2) ?? "—"}</div></div>
+                      <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Full-game projection</div><div className="font-medium text-neutral-100">{result.lineup.projection?.toFixed(2) ?? "—"}</div><div className="text-[11px] text-neutral-500">{result.lineup.covered}/{result.lineup.slots} starters covered</div></div>
+                    </>}
                   </div>
-                  <p className="mt-3 text-xs leading-5 text-neutral-600">{strategySummary(result.window)}</p>
+                  {result.status === "Eliminated" && result.record && simulation.remaining > 0 && result.record.wins + simulation.remaining < cutoff && (
+                    <p className="mt-3 text-xs font-medium">At most {result.record.wins + simulation.remaining} wins possible. The last playoff spot already requires at least {cutoff}.</p>
+                  )}
+                  {simulation.ready && <p className="mt-3 text-xs leading-5 text-neutral-600">{result.status === "Lost in playoffs" || result.status === "Champion" ? "Season complete. Review expiring roles and future picks." : strategySummary(result.window)}</p>}
                 </article>
               );
             })}
@@ -213,11 +225,11 @@ export default async function TeamOutlookPage() {
             return (
               <details key={team.managerId} open={own ? true : undefined} className={`group rounded-lg border ${own ? "border-emerald-700 bg-emerald-50" : "border-neutral-800 bg-neutral-900"}`}>
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-3 [&::-webkit-details-marker]:hidden">
-                  <span><strong className="text-sm text-neutral-100">{team.name}</strong>{own ? <span className="ml-2 text-xs text-emerald-700">Your team</span> : null}<span className="ml-2 text-xs text-neutral-500">{windowLabel(window)} · {team.roster.length} rostered</span></span>
+                  <span><strong className="text-sm text-neutral-100">{team.name}</strong>{own ? <span className="ml-2 text-xs text-emerald-700">Your team</span> : null}<span className="ml-2 text-xs text-neutral-500">{result?.status ?? windowLabel(window)} · {team.roster.length} rostered</span></span>
                   <span className="flex flex-wrap gap-2 text-xs"><span className="rounded bg-rose-50 px-2 py-1 text-rose-800">Needs: {needs.map((item) => item.position).join(", ") || "none flagged"}</span><span className="rounded bg-emerald-50 px-2 py-1 text-emerald-800">Surplus: {surpluses.map((item) => item.position).join(", ") || "none flagged"}</span>{unknowns.length > 0 ? <span className="rounded bg-neutral-200 px-2 py-1 text-neutral-700">Unrated: {unknowns.map((item) => item.position).join(", ")}</span> : null}<span aria-hidden="true" className="text-neutral-500 group-open:rotate-180">⌄</span></span>
                 </summary>
                 <div className="space-y-4 border-t border-neutral-800 p-3">
-                  <p className="text-sm leading-5 text-neutral-600">{strategySummary(window)}</p>
+                  {simulation.ready && result?.status !== "Lost in playoffs" && result?.status !== "Champion" && <p className="text-sm leading-5 text-neutral-600">{strategySummary(window)}</p>}
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                     {assessments.map((assessment) => (
                       <div key={assessment.position} className="rounded-md border border-neutral-800 bg-neutral-950 p-3">

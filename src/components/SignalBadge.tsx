@@ -1,7 +1,6 @@
 export default function SignalBadge({ signal, confidence }: { signal: string; score?: number | null; confidence?: string | null }) {
   const style: Record<string, string> = {
     SELL_HIGH: "border-amber-800 bg-amber-950/50 text-amber-300",
-    BUY_LOW: "border-sky-800 bg-sky-950/50 text-sky-300",
     HOLD: "border-neutral-700 bg-neutral-800 text-neutral-300",
     CUT_BAIT: "border-red-800 bg-red-950/50 text-red-300",
     WATCH: "border-violet-800 bg-violet-950/50 text-violet-300",

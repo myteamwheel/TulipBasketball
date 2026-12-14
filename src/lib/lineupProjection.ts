@@ -1,3 +1,26 @@
-export interface LineupProjectionAsset { id:string; position:string; projectedPpg:number; slot?:string|null; }
-const REQUIREMENTS={QB:1,RB:2,WR:2,TE:1,FLEX:3,SUPERFLEX:1};
-export function projectOptimalWeeklyPoints(input:LineupProjectionAsset[]):number{const pool=input.filter(a=>a.projectedPpg>0&&a.slot!=="IR"&&a.slot!=="TAXI").map(a=>({...a})),used=new Set<string>();const takeBest=(positions:string[])=>{const best=pool.filter(a=>!used.has(a.id)&&positions.includes(a.position)).sort((a,b)=>b.projectedPpg-a.projectedPpg)[0];if(!best)return 0;used.add(best.id);return best.projectedPpg;};let total=0;for(let i=0;i<REQUIREMENTS.QB;i++)total+=takeBest(["QB"]);for(let i=0;i<REQUIREMENTS.RB;i++)total+=takeBest(["RB"]);for(let i=0;i<REQUIREMENTS.WR;i++)total+=takeBest(["WR"]);for(let i=0;i<REQUIREMENTS.TE;i++)total+=takeBest(["TE"]);for(let i=0;i<REQUIREMENTS.FLEX;i++)total+=takeBest(["RB","WR","TE"]);for(let i=0;i<REQUIREMENTS.SUPERFLEX;i++)total+=takeBest(["QB","RB","WR","TE"]);return Math.round(total*10)/10;}
+import { STARTING_REQUIREMENTS } from "./config";
+
+export interface LineupProjectionAsset {
+  id: string;
+  position: string;
+  projectedPpg: number | null;
+  slot?: string | null;
+}
+
+export function projectOptimalWeeklyPoints(input: LineupProjectionAsset[]): number | null {
+  const pool = input.filter(a => a.projectedPpg != null && Number.isFinite(a.projectedPpg) &&
+    a.slot !== "IR" && a.slot !== "TAXI").sort((a, b) => b.projectedPpg! - a.projectedPpg!);
+  const used = new Set<string>();
+  let total = 0;
+  for (const [slot, count] of Object.entries(STARTING_REQUIREMENTS)) {
+    const eligible = slot === "SUPERFLEX" ? ["QB", "RB", "WR", "TE"]
+      : slot === "FLEX" ? ["RB", "WR", "TE"] : [slot];
+    for (let i = 0; i < count; i++) {
+      const best = pool.find(a => !used.has(a.id) && eligible.includes(a.position));
+      if (!best) return null;
+      used.add(best.id);
+      total += best.projectedPpg!;
+    }
+  }
+  return Math.round(total * 10) / 10;
+}

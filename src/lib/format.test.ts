@@ -4,6 +4,7 @@ import {
   formatPercent,
   formatPoints,
   formatProbability,
+  formatSeasonOdds,
   formatSigned,
   formatDateEastern,
   formatDateTimeEastern,
@@ -44,4 +45,15 @@ test("market formatters preserve missing, signed, and rounded values", () => {
   assert.equal(formatSigned(0), "±0");
   assert.equal(formatSigned(-12.6), "-13");
   assert.equal(formatPercent(3.14159), "+3.1%");
+});
+
+test("a rare outcome missed by the simulation is different from a settled result", () => {
+  assert.equal(formatSeasonOdds(0, "Eliminated", "playoff"), "0%");
+  assert.equal(formatSeasonOdds(0, "Eliminated", "title"), "0%");
+  assert.equal(formatSeasonOdds(1, "Clinched", "playoff"), "100%");
+  assert.equal(formatSeasonOdds(0, "Clinched", "title"), "<1%");
+  assert.equal(formatSeasonOdds(1, "In contention", "playoff"), ">99%");
+  assert.equal(formatSeasonOdds(0, "Lost in playoffs", "title"), "0%");
+  assert.equal(formatSeasonOdds(1, "Champion", "title"), "100%");
+  assert.equal(formatSeasonOdds(null, "Awaiting bracket", "playoff"), "—");
 });

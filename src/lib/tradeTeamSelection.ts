@@ -3,7 +3,7 @@ export function resolveTradeTeam(managers: { id: string }[], requested: string |
 }
 
 export function tradeFinderCacheKey(managerId: string): string {
-  return `team-v3:${managerId}`;
+  return `team-v4:${managerId}`;
 }
 
 

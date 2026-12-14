@@ -17,7 +17,7 @@ import {
   firstTradableDraftSeason,
   projectedRookieSlot,
 } from "@/lib/pickValuation";
-import { getProjectionDashboardData } from "@/lib/weeklyProjection";
+import { loadWeeklyLineup } from "@/lib/weeklyLineup";
 import { projectOptimalWeeklyPoints } from "@/lib/lineupProjection";
 import { unstable_cache } from "next/cache";
 
@@ -201,17 +201,16 @@ async function computeAllTeamValuationsUncached(): Promise<TeamValuation[]> {
       draftRounds = parsedRounds;
     leagueStatus = String(settings?.status ?? "");
   } catch {}
-  const weekly = await getProjectionDashboardData().catch(() => null);
-  const weeklyByPlayer = new Map((weekly?.current ?? []).map((row) => [row.playerId, row.projectedFantasyPoints]));
+  const weekly = await loadWeeklyLineup().catch(() => null);
   const projectedWeeklyStrength = new Map(managers.map((manager) => {
     const roster = entries.filter((entry) => entry.managerId === manager.id).map((entry) => ({
       id: entry.playerId,
       position: entry.player.position,
-      projectedPpg: weeklyByPlayer.get(entry.playerId) ?? 0,
+      projectedPpg: weekly?.projected.get(entry.player.sleeperId) ?? null,
       slot: slotMap.get(`${entry.managerId}:${entry.playerId}`) ?? "BENCH",
     }));
     const weeklyPoints = projectOptimalWeeklyPoints(roster);
-    return [manager.id, weeklyPoints > 0 ? weeklyPoints : Number.NaN] as const;
+    return [manager.id, weeklyPoints ?? Number.NaN] as const;
   }));
   const
     projectedSlot = new Map(
@@ -427,7 +426,7 @@ export async function computeAllTeamValuations(): Promise<TeamValuation[]> {
   });
   const cached = unstable_cache(
     computeAllTeamValuationsUncached,
-    ["team-valuations", latest?.id ?? "no-refresh-run"],
+    ["team-valuations-v2", latest?.id ?? "no-refresh-run"],
     { revalidate: 300 },
   );
   return cached();
