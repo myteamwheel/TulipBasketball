@@ -367,7 +367,7 @@ export async function buildTradeFinderData(managerId?: string, freshInputs = fal
       .map(({ position, rank }) => ({
         position,
         leagueRank: rank,
-        note: `#${rank} of ${valuations.length} in start-eligible ${position} market capital${rankingComplete ? "" : " · provisional because some league players lack KTC"}`,
+        note: `#${rank} of ${valuations.length} in active roster ${position} market capital${rankingComplete ? "" : " · provisional because some league players lack KTC"}`,
       })),
     ktcStale = marketStatuses.KTC.stale,
     targetUniverse = [...assets, ...allPickAssets].filter(asset => eligible(asset) && strategies.get(asset.id) !== "AVOID");
@@ -469,7 +469,7 @@ export async function buildTradeFinderData(managerId?: string, freshInputs = fal
             confidence,
             tags: [...new Set(tags)].slice(0, 5),
             ownerNeeds,
-            why: `${motive(primary.id, best.get as LiveAsset[], best.give as LiveAsset[])} ${target.managerName}: ${motive(target.managerId, best.give as LiveAsset[], best.get as LiveAsset[])} ${rank ? `${publicTeamName(primary)} ranks #${rank} at ${position} in start-eligible dynasty capital${rankingComplete ? "" : " (provisional)"}.` : "The pick adds draft flexibility."} ${target.managerName}'s weakest market-capital groups include ${ownerNeeds.join(" / ")}. ${movementText}.`,
+            why: `${motive(primary.id, best.get as LiveAsset[], best.give as LiveAsset[])} ${target.managerName}: ${motive(target.managerId, best.give as LiveAsset[], best.get as LiveAsset[])} ${rank ? `${publicTeamName(primary)} ranks #${rank} at ${position} in active roster dynasty capital${rankingComplete ? "" : " (provisional)"}.` : "The pick adds draft flexibility."} ${target.managerName}'s weakest market-capital groups include ${ownerNeeds.join(" / ")}. ${movementText}.`,
             offers,
           } satisfies TradeFinderTarget;
         })

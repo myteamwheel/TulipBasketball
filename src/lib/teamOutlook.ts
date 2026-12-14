@@ -3,9 +3,16 @@ export const TEAM_OUTLOOK_POSITIONS = ["QB", "RB", "WR", "TE"] as const;
 export type TeamWindow = "CONTENDER" | "MIDDLE" | "REBUILDER";
 export type PositionStatus = "NEED" | "SURPLUS" | "BALANCED" | "UNKNOWN";
 
+// A bench or starter slot can be occupied by an injured player. Preserve
+// dynasty value while distinguishing usable depth from the roster slot.
+export function availabilityFlag(status: string | null | undefined) {
+  return /^(out|o|ir|injured reserve|pup|doubtful|d|sus|suspended|na|inactive|dnr|nfi|reserve|covid|cov)$/i.test(status?.trim() ?? "");
+}
+
 export interface PositionOutlookInput {
   position: (typeof TEAM_OUTLOOK_POSITIONS)[number];
   activePlayers: number;
+  flaggedPlayers?: number;
   targetDepth: number;
   starterCapitalRank: number | null;
   teamCount: number;
@@ -19,7 +26,7 @@ export interface PositionOutlook {
 }
 
 /**
- * Describe roster shape using two explicit checks: start-eligible depth and
+ * Describe roster shape using two explicit checks: roster depth and
  * relative starter-market capital. The thresholds are intentionally simple
  * and are always shown with their evidence on the Team Outlook page.
  */
@@ -41,7 +48,7 @@ export function assessPositionOutlook(
           : "Roster need";
     const reasons = [
       depthShort
-        ? `${input.activePlayers} start-eligible vs ${input.targetDepth} depth target`
+        ? `${input.activePlayers} on the active roster vs ${input.targetDepth} depth target`
         : null,
       weakRank
         ? `starter-market capital ranks ${input.starterCapitalRank}/${input.teamCount}`
@@ -61,6 +68,14 @@ export function assessPositionOutlook(
     };
   }
 
+  if (topRank && depthSurplus && input.activePlayers - (input.flaggedPlayers ?? 0) <= input.targetDepth) {
+    return {
+      status: "BALANCED",
+      priority: "Protect depth",
+      explanation: `Dynasty capital ranks ${input.starterCapitalRank}/${input.teamCount}. Check availability before trading away depth.`,
+    };
+  }
+
   if (topRank && depthSurplus) {
     const priority =
       input.window === "REBUILDER" &&
@@ -70,14 +85,14 @@ export function assessPositionOutlook(
     return {
       status: "SURPLUS",
       priority,
-      explanation: `starter-market capital ranks ${input.starterCapitalRank}/${input.teamCount} with ${input.activePlayers} start-eligible players`,
+      explanation: `Dynasty capital ranks ${input.starterCapitalRank}/${input.teamCount}. Depth exceeds the target after availability flags.`,
     };
   }
 
   return {
     status: "BALANCED",
     priority: "No clear gap",
-    explanation: `starter-market capital ranks ${input.starterCapitalRank}/${input.teamCount}; ${input.activePlayers} start-eligible players`,
+    explanation: `Dynasty capital ranks ${input.starterCapitalRank}/${input.teamCount}. Depth target is ${input.targetDepth}.`,
   };
 }
 
@@ -86,7 +101,7 @@ export function strategySummary(window: TeamWindow): string {
     return "Compete now: strengthen the weakest starting group and consider consolidating extra depth into a lineup upgrade.";
   }
   if (window === "REBUILDER") {
-    return "Build long-term value: protect young QB/WR pieces, prioritize future picks, and review excess RB/TE depth for trade value.";
+    return "Build long-term value: protect young QB/WR pieces, prioritize future picks, and check healthy depth before moving an RB or TE.";
   }
   return "Keep flexibility: address thin or low-ranked groups while avoiding an all-in move before the roster separates from the middle.";
 }

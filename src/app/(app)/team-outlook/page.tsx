@@ -6,7 +6,7 @@ import { computeMarketDataForPlayers } from "@/lib/metrics";
 import { getCachedDynastyBoysSimulation } from "@/lib/leagueSimulation";
 import { formatDateTimeEastern, formatPoints, formatSeasonOdds } from "@/lib/format";
 import { POSITION_STARTER_COUNTS } from "@/lib/config";
-import { assessPositionOutlook, strategySummary, TEAM_OUTLOOK_POSITIONS, type TeamWindow } from "@/lib/teamOutlook";
+import { availabilityFlag, assessPositionOutlook, strategySummary, TEAM_OUTLOOK_POSITIONS, type TeamWindow } from "@/lib/teamOutlook";
 import { prisma } from "@/lib/prisma";
 import { publicTeamName } from "@/lib/publicIdentity";
 
@@ -76,12 +76,14 @@ export default async function TeamOutlookPage() {
       });
     const manager = roster[0]?.entry.manager;
     const capitalByPosition = new Map<string, number>();
+    const flaggedByPosition = new Map<string, number>();
     const activeCountByPosition = new Map<string, number>();
     const marketComparableByPosition = new Map<string, boolean>();
     const freshCount = roster.filter(({ marketValue, stale }) => marketValue !== null && !stale).length;
     for (const position of TEAM_OUTLOOK_POSITIONS) {
       const positional = roster.filter(({ entry, slot }) => entry.player.position === position && slot !== "IR" && slot !== "TAXI");
       activeCountByPosition.set(position, positional.length);
+      flaggedByPosition.set(position, positional.filter(({ entry }) => availabilityFlag(entry.player.status)).length);
       const values = positional
         .filter(({ marketValue, stale }) => marketValue !== null && !stale)
         .map(({ marketValue }) => marketValue as number)
@@ -98,6 +100,7 @@ export default async function TeamOutlookPage() {
       simulation: simulationByManager.get(managerId),
       capitalByPosition,
       activeCountByPosition,
+      flaggedByPosition,
       marketComparableByPosition,
     };
   });
@@ -194,7 +197,7 @@ export default async function TeamOutlookPage() {
       <section id="roster-strengths" className="space-y-3 scroll-mt-32">
         <SectionHeader title="Roster strengths, needs, and surplus" description="Open a team to see the starters, backups and age profile behind each strength, need or surplus label." />
         <p className="rounded-md bg-neutral-900 px-3 py-2 text-xs leading-5 text-neutral-500">
-          Position need = fewer than the depth target or starter-market capital in the bottom third of comparable teams. Surplus = starter-market capital in the top third plus at least one player above the depth target. Depth targets are QB 3, RB 4, WR 5, TE 3 start-eligible players. Starter capital uses fresh KTC values for the top QB 2 / RB 3 / WR 4 / TE 2 assets. Positions without enough fresh values remain unranked, never treated as zero.
+          Position need = fewer than the depth target or starter-market capital in the bottom third of comparable teams. Surplus requires top-third capital and depth above target after availability flags. Targets are QB 3, RB 4, WR 5 and TE 3. Active roster counts exclude IR and taxi slots. Players on the bench or in a starting slot can still be out, doubtful or on NFL reserve. Flags reflect the latest roster sync and do not cover byes. Starter capital uses fresh KTC values for the top QB 2 / RB 3 / WR 4 / TE 2 assets. Positions without enough fresh values remain unranked, never treated as zero.
         </p>
         <div className="space-y-3">
           {[...teams].sort((a, b) => Number(b.managerId === primary?.id) - Number(a.managerId === primary?.id)).map((team) => {
@@ -203,7 +206,9 @@ export default async function TeamOutlookPage() {
             const assessments = TEAM_OUTLOOK_POSITIONS.map((position) => {
               const rankInfo = positionRanks.get(`${team.managerId}:${position}`);
               const comparableTeams = comparableTeamCounts.get(position) ?? 0;
+              const flaggedPlayers = team.flaggedByPosition.get(position) ?? 0;
               const status = assessPositionOutlook({
+                flaggedPlayers,
                 position,
                 activePlayers: team.activeCountByPosition.get(position) ?? 0,
                 targetDepth: DEPTH_TARGET[position],
@@ -211,7 +216,7 @@ export default async function TeamOutlookPage() {
                 teamCount: rankInfo?.comparableTeams ?? teams.length,
                 window,
               });
-              return { position, ...status, activeCount: team.activeCountByPosition.get(position) ?? 0, rank: rankInfo?.rank ?? null, comparableTeams, capital: team.capitalByPosition.get(position) ?? 0 };
+              return { position, ...status, flaggedPlayers, activeCount: team.activeCountByPosition.get(position) ?? 0, rank: rankInfo?.rank ?? null, comparableTeams, capital: team.capitalByPosition.get(position) ?? 0 };
             });
             const needs = assessments.filter((assessment) => assessment.status === "NEED");
             const surpluses = assessments.filter((assessment) => assessment.status === "SURPLUS");
@@ -233,9 +238,10 @@ export default async function TeamOutlookPage() {
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                     {assessments.map((assessment) => (
                       <div key={assessment.position} className="rounded-md border border-neutral-800 bg-neutral-950 p-3">
-                        <div className="flex items-center justify-between"><strong className="text-sm text-neutral-100">{assessment.position}</strong><span className={`rounded px-2 py-0.5 text-[11px] font-medium ${assessment.status === "NEED" ? "bg-rose-50 text-rose-800" : assessment.status === "SURPLUS" ? "bg-emerald-50 text-emerald-800" : "bg-neutral-200 text-neutral-700"}`}>{assessment.status === "NEED" ? assessment.priority : assessment.status === "SURPLUS" ? assessment.priority : assessment.status === "UNKNOWN" ? "Market data incomplete" : "Balanced"}</span></div>
-                        <p className="mt-2 text-xs text-neutral-500">{assessment.explanation}</p>
-                        <p className="mt-1 text-xs text-neutral-500">Fresh starter capital subtotal: {formatPoints(assessment.capital)} · {assessment.rank === null ? `unranked · ${assessment.comparableTeams}/${teams.length} teams meet coverage` : `rank #${assessment.rank}/${assessment.comparableTeams} comparable teams (${assessment.comparableTeams}/${teams.length} coverage)`}</p>
+                        <div className="flex items-center justify-between"><strong className="text-sm text-neutral-100">{assessment.position}</strong><span className={`rounded px-2 py-0.5 text-[11px] font-medium ${assessment.status === "NEED" ? "bg-rose-50 text-rose-800" : assessment.status === "SURPLUS" ? "bg-emerald-50 text-emerald-800" : "bg-neutral-200 text-neutral-700"}`}>{assessment.status === "BALANCED" && assessment.priority !== "Protect depth" ? "Balanced" : assessment.priority}</span></div>
+                        <p className="mt-2 text-xs font-medium">{assessment.activeCount} on active roster · {assessment.flaggedPlayers} flagged</p>
+                        <p className="mt-1 text-xs text-neutral-500">{assessment.explanation}</p>
+                        <p className="mt-1 text-xs text-neutral-500">Dynasty capital · {assessment.capital ? formatPoints(assessment.capital) : "—"} · {assessment.rank === null ? `unranked · ${assessment.comparableTeams}/${teams.length} teams meet coverage` : `rank #${assessment.rank}/${assessment.comparableTeams} comparable teams (${assessment.comparableTeams}/${teams.length} coverage)`}</p>
                       </div>
                     ))}
                   </div>

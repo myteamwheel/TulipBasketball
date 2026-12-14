@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assessPositionOutlook, strategySummary } from "./teamOutlook";
+import { availabilityFlag, assessPositionOutlook, strategySummary } from "./teamOutlook";
 
 test("rebuilding teams prioritize weak QB/WR groups as core needs", () => {
   const result = assessPositionOutlook({
@@ -13,7 +13,7 @@ test("rebuilding teams prioritize weak QB/WR groups as core needs", () => {
   });
   assert.equal(result.status, "NEED");
   assert.equal(result.priority, "Core need");
-  assert.match(result.explanation, /1 start-eligible vs 3/);
+  assert.match(result.explanation, /1 on the active roster vs 3/);
   assert.match(strategySummary("REBUILDER"), /future picks/);
 });
 
@@ -81,6 +81,17 @@ test("a known roster-depth shortage stays a need if market values are missing", 
     window: "MIDDLE",
   });
   assert.equal(result.status, "NEED");
-  assert.match(result.explanation, /1 start-eligible vs 3/);
+  assert.match(result.explanation, /1 on the active roster vs 3/);
   assert.match(result.explanation, /values are incomplete/);
+});
+
+test("bench injury designations cannot create a tradeable surplus", () => {
+  const flaggedPlayers = ["Active", "IR", "Out", "Active", "IR"].filter(availabilityFlag).length;
+  assert.equal(flaggedPlayers, 3);
+  const group = {position:"TE", activePlayers:5, targetDepth:3, starterCapitalRank:3, teamCount:12, window:"REBUILDER"} as const;
+  assert.equal(assessPositionOutlook({...group, flaggedPlayers}).priority, "Protect depth");
+  assert.equal(assessPositionOutlook({...group, flaggedPlayers:2}).status, "BALANCED");
+  assert.equal(assessPositionOutlook({...group, flaggedPlayers:1}).status, "SURPLUS");
+  assert.equal(availabilityFlag("Doubtful"), true);
+  assert.equal(availabilityFlag("Questionable"), false);
 });
