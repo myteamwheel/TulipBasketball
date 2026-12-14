@@ -76,3 +76,41 @@ test("matured draft holds reconcile to their anniversary values and package frac
   }
   assert.ok([...shares.values()].every(x=>x<=1.0001));
 });
+
+import { edgeBounds, saleCoverage } from "./pickDecision";
+import archive from "../data/pick-ktc-archive.json";
+
+test("archived charts use unique positive pre-capture Superflex observations",()=>{
+  assert.equal(archive.format,"Superflex");
+  for(const [key,p] of Object.entries(archive.assets)){
+    assert.equal(p.rows.length,new Set(p.rows.map(r=>r[0])).size);
+    if(key.includes(":"))assert.equal(p.name.slice(0,4)+":"+p.name[9],key);
+    for(const [day,value,index] of p.rows as [string,number,number][]){
+      assert.ok(value>0&&value<=9999);
+      const capture=archive.sources[index].match(/web\/(\d{8})\d{6}id_\/https:\/\/keeptradecut.com\/dynasty-rankings\//);
+      assert.ok(capture && day.replaceAll("-","")<capture[1]);
+    }
+  }
+});
+test("unpriced decisions count per pick and bounds retain known evidence on either side",()=>{
+  const cash={...sale,results:[[null,0,0,"missing",["FAAB only"]],null]} as Sale;
+  const rows=observations([{...d,sales:[cash]},{...d,key:"other",sales:[cash]}],0,"all",false);
+  assert.deepEqual(saleCoverage(rows,"growth"),{total:2,deals:1,unknown:2,unknownDeals:1,prelisting:0,faab:2});
+  assert.deepEqual(edgeBounds(rows,"growth"),{low:0,high:100});
+  assert.equal(edgeBounds(rows,"points"),null);
+  assert.equal(edgeBounds(observations([d],1,"all",false),"growth"),null);
+});
+test("estimated returns stay isolated and cannot overwrite a priced sale",()=>{
+  const data=ledger.rows as unknown as Decision[];
+  const strict=observations(data,0,"all",false);
+  for(const pricing of ["75","100"] as const){
+    const scenario=observations(data,0,"all",false,false,pricing);
+    assert.equal(strict.length,scenario.length);
+    assert.ok(scenario.some((r,i)=>r.result?.[0]!=null && strict[i].result?.[0]==null));
+    strict.forEach((r,i)=>{
+      if(r.result?.[0]!=null)assert.equal(scenario[i].result?.[0],r.result[0]);
+      assert.ok(!r.result?.[5]?.some(n=>n.startsWith("Estimate")));
+      if(r.result?.[4]?.some(g=>g.includes("FAAB only")))assert.equal(scenario[i].result?.[0],null);
+    });
+  }
+});
