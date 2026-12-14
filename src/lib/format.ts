@@ -76,3 +76,13 @@ export function timeAgo(iso: string | null | undefined): string {
   const days = Math.floor(hrs / 24);
   return `${days}d ago`;
 }
+
+// A finite sample can miss rare outcomes. Reserve exact endpoints for settled facts.
+export function formatSeasonOdds(value: number | null, status: string, market: "playoff" | "title") {
+  if (value === null) return "—";
+  const settled = market === "playoff" ? status !== "In contention"
+    : ["Eliminated", "Lost in playoffs", "Champion"].includes(status);
+  if (!settled && value === 0) return "<1%";
+  if (!settled && value === 1) return ">99%";
+  return formatProbability(value);
+}

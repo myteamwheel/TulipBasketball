@@ -33,6 +33,7 @@ export interface TradeImpactData {
   lineupWeight: number;
   iterations: number;
   oddsAvailable: boolean;
+  seasonStatus: string;
 }
 
 /**
@@ -103,5 +104,6 @@ export async function getTradeImpactData(): Promise<TradeImpactData | null> {
     lineupWeight: simulation.lineupWeight,
     iterations: simulation.iterations,
     oddsAvailable: simulation.ready && !!baseline,
+    seasonStatus: baseline?.status ?? "Standings unavailable",
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { formatProbability } from "@/lib/format";
+import { formatSeasonOdds } from "@/lib/format";
 import { useState } from "react";
 import { projectOptimalWeeklyPoints } from "@/lib/lineupProjection";
 import {
@@ -21,6 +21,7 @@ interface Props {
   lineupWeight: number;
   iterations: number;
   oddsAvailable: boolean;
+  seasonStatus: string;
 }
 
 const points = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -131,7 +132,7 @@ export default function PredictiveTradeImpact({
   primaryManagerName,
   baselinePlayoff,
   baselineTitle,
-  lineupWeight, iterations, oddsAvailable,
+  lineupWeight, iterations, oddsAvailable, seasonStatus,
 }: Props) {
   const managers = [
     ...new Map(
@@ -325,8 +326,8 @@ export default function PredictiveTradeImpact({
                   Playoff probability
                 </div>
                 <div className="mt-1 text-lg font-semibold text-neutral-100">
-                  {formatProbability(baselinePlayoff)} →{" "}
-                  {formatProbability(scenario.playoffProbability)}
+                  {formatSeasonOdds(baselinePlayoff, seasonStatus, "playoff")} →{" "}
+                  {formatSeasonOdds(scenario.playoffProbability, seasonStatus, "playoff")}
                 </div>
                 <div
                   className={
@@ -347,8 +348,8 @@ export default function PredictiveTradeImpact({
                   Championship probability
                 </div>
                 <div className="mt-1 text-lg font-semibold text-neutral-100">
-                  {formatProbability(baselineTitle)} →{" "}
-                  {formatProbability(scenario.championshipProbability)}
+                  {formatSeasonOdds(baselineTitle, seasonStatus, "title")} →{" "}
+                  {formatSeasonOdds(scenario.championshipProbability, seasonStatus, "title")}
                 </div>
                 <div
                   className={

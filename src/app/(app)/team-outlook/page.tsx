@@ -4,7 +4,7 @@ import { getAllCurrentRosterEntries, getAllManagers, getPrimaryManager } from "@
 import { getLatestSlotMap } from "@/lib/teamMetrics";
 import { computeMarketDataForPlayers } from "@/lib/metrics";
 import { getCachedDynastyBoysSimulation } from "@/lib/leagueSimulation";
-import { formatDateTimeEastern, formatPoints, formatProbability } from "@/lib/format";
+import { formatDateTimeEastern, formatPoints, formatSeasonOdds } from "@/lib/format";
 import { POSITION_STARTER_COUNTS } from "@/lib/config";
 import { assessPositionOutlook, strategySummary, TEAM_OUTLOOK_POSITIONS, type TeamWindow } from "@/lib/teamOutlook";
 import { prisma } from "@/lib/prisma";
@@ -117,7 +117,6 @@ export default async function TeamOutlookPage() {
   }
   const complete = simulation.rows.filter(t => t.lineup.projection !== null).length;
   const cutoff = simulation.rows.map(t => t.record?.wins ?? 0).sort((a,b) => b-a)[simulation.context.playoffTeams - 1];
-  const odds = (value: number | null) => value === null ? "—" : formatProbability(value);
 
   return (
     <div className="min-w-0 space-y-6">
@@ -142,7 +141,7 @@ export default async function TeamOutlookPage() {
         {!simulation.ready && <p className="mt-1 text-amber-500">Forecasts are paused until the standings, schedule and playoff field can be verified.</p>}
         <details className="mt-2 text-xs"><summary className="cursor-pointer">How scores and odds are calculated</summary>
           <p className="mt-2">Scored points come directly from the Sleeper matchup. The full-game estimate applies league scoring to available Sleeper stat projections for the submitted starters, including completed games. It is separate from the weekly start/sit board. A missing starter projection leaves the total blank.</p>
-          <p className="mt-2">Power rank blends regular-season points per game with the best eligible projected lineup, weighted like three games. An incomplete lineup uses season scoring alone. {simulation.iterations.toLocaleString("en-US")} simulations use the remaining matchups, points for as the tiebreaker and the confirmed playoff bracket when available. A simulated 0% or 100% alone does not establish elimination or a clinch.</p>
+          <p className="mt-2">Power rank blends regular-season points per game with the best eligible projected lineup, weighted like three games. An incomplete lineup uses season scoring alone. {simulation.iterations.toLocaleString("en-US")} simulations use the remaining matchups, points for as the tiebreaker and the confirmed playoff bracket when available. Only confirmed results and mathematical locks display 0% or 100%.</p>
         </details>
       </div>
 
@@ -173,8 +172,8 @@ export default async function TeamOutlookPage() {
                     <Link href={`/league/${team.managerId}`} className="text-xs text-emerald-700 underline-offset-2 hover:underline">Roster →</Link>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 text-center">
-                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Playoff chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{odds(result.playoffProbability)}</div></div>
-                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Title chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{odds(result.championshipProbability)}</div></div>
+                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Playoff chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{formatSeasonOdds(result.playoffProbability, result.status, "playoff")}</div></div>
+                    <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Title chance</div><div className="mt-1 text-lg font-semibold text-neutral-100">{formatSeasonOdds(result.championshipProbability, result.status, "title")}</div></div>
                     <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Expected wins</div><div className="font-medium text-neutral-100">{result.expectedWins?.toFixed(1) ?? "—"}</div></div>
                     <div className="rounded-md bg-neutral-950 p-2"><div className="text-[11px] text-neutral-500">Season points/game</div><div className="font-medium text-neutral-100">{result.ppg?.toFixed(1) ?? "—"}</div></div>
                     {simulation.active && <>
