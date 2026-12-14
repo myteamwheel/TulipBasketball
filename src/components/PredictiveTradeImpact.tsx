@@ -1,5 +1,6 @@
 "use client";
 
+import { formatProbability } from "@/lib/format";
 import { useState } from "react";
 import { projectOptimalWeeklyPoints } from "@/lib/lineupProjection";
 import {
@@ -17,7 +18,9 @@ interface Props {
   primaryManagerName: string;
   baselinePlayoff: number;
   baselineTitle: number;
-  evidenceWeight: number;
+  lineupWeight: number;
+  iterations: number;
+  oddsAvailable: boolean;
 }
 
 const points = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -128,7 +131,7 @@ export default function PredictiveTradeImpact({
   primaryManagerName,
   baselinePlayoff,
   baselineTitle,
-  evidenceWeight,
+  lineupWeight, iterations, oddsAvailable,
 }: Props) {
   const managers = [
     ...new Map(
@@ -189,33 +192,22 @@ export default function PredictiveTradeImpact({
     get.reduce((sum, asset) => sum + asset.forecast1y, 0) -
     give.reduce((sum, asset) => sum + asset.forecast1y, 0);
 
+  const delta = beforePpg != null && afterPpg != null ? afterPpg - beforePpg : null;
+  const partnerDelta = otherBeforePpg != null && otherAfterPpg != null ? otherAfterPpg - otherBeforePpg : null;
   const scenario = (() => {
-    if (!give.length || !get.length || !other) return null;
-    const rows = runLeagueSimulation(context, 1200, {
-      [primaryManagerId]: { mean: afterPpg, sd: Math.max(8, afterPpg * 0.17) },
-      [other]: { mean: otherAfterPpg, sd: Math.max(8, otherAfterPpg * 0.17) },
-    });
-    const row = rows.find((result) => result.teamId === primaryManagerId);
-    if (!row) return null;
-
-    // The league baseline shrinks low-evidence probabilities toward neutral priors.
-    // Apply the identical evidence weight to trade scenarios so the delta compares like-for-like.
-    const teamCount = context.teams.length;
-    const neutralPlayoff = teamCount ? context.playoffTeams / teamCount : 0;
-    const neutralTitle = teamCount ? 1 / teamCount : 0;
-    return {
-      ...row,
-      playoffProbability:
-        neutralPlayoff +
-        (row.playoffProbability - neutralPlayoff) * evidenceWeight,
-      championshipProbability:
-        neutralTitle +
-        (row.championshipProbability - neutralTitle) * evidenceWeight,
+    if (!give.length || !get.length || !other || !oddsAvailable || delta == null || partnerDelta == null) return null;
+    const adjusted = (id: string, change: number) => {
+      const mean = context.teams.find(t => t.id === id)!.mean + change * lineupWeight;
+      return { mean, sd: Math.max(12, mean * .2) };
     };
+    return runLeagueSimulation(context, iterations, {
+      [primaryManagerId]: adjusted(primaryManagerId, delta),
+      [other]: adjusted(other, partnerDelta),
+    }).find(result => result.teamId === primaryManagerId);
   })();
 
   const otherName = managers.find(([id]) => id === other)?.[1] ?? "Other team";
-  const lowEvidence = evidenceWeight < 0.5;
+
 
   return (
     <div className="space-y-3">
@@ -267,15 +259,15 @@ export default function PredictiveTradeImpact({
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-md bg-neutral-950 p-2.5">
               <div className="text-xs uppercase text-neutral-600">
-                Weekly lineup
+                Optimal lineup
               </div>
               <div
-                className={`mt-1 text-base font-semibold ${afterPpg >= beforePpg ? "text-emerald-300" : "text-red-300"}`}
+                className={`mt-1 text-base font-semibold ${delta == null ? "text-neutral-400" : delta >= 0 ? "text-emerald-300" : "text-red-300"}`}
               >
-                {signed(afterPpg - beforePpg, 1)} pts
+                {delta == null ? "Incomplete" : `${signed(delta, 1)} pts`}
               </div>
               <div className="text-xs text-neutral-600">
-                {beforePpg.toFixed(1)} → {afterPpg.toFixed(1)}
+                {beforePpg?.toFixed(1) ?? "—"} → {afterPpg?.toFixed(1) ?? "—"}
               </div>
             </div>
             <div className="rounded-md bg-neutral-950 p-2.5">
@@ -322,7 +314,7 @@ export default function PredictiveTradeImpact({
 
           <div className="mt-2 rounded-md border border-neutral-800 bg-neutral-950/60 px-2.5 py-2 text-xs text-neutral-600">
             Trade-partner lineup is also updated in the league simulation:{" "}
-            {otherName} {otherBeforePpg.toFixed(1)} → {otherAfterPpg.toFixed(1)}{" "}
+            {otherName} {otherBeforePpg?.toFixed(1) ?? "—"} → {otherAfterPpg?.toFixed(1) ?? "—"}{" "}
             projected points/week.
           </div>
 
@@ -333,8 +325,8 @@ export default function PredictiveTradeImpact({
                   Playoff probability
                 </div>
                 <div className="mt-1 text-lg font-semibold text-neutral-100">
-                  {Math.round(baselinePlayoff * 100)}% →{" "}
-                  {Math.round(scenario.playoffProbability * 100)}%
+                  {formatProbability(baselinePlayoff)} →{" "}
+                  {formatProbability(scenario.playoffProbability)}
                 </div>
                 <div
                   className={
@@ -355,8 +347,8 @@ export default function PredictiveTradeImpact({
                   Championship probability
                 </div>
                 <div className="mt-1 text-lg font-semibold text-neutral-100">
-                  {Math.round(baselineTitle * 100)}% →{" "}
-                  {Math.round(scenario.championshipProbability * 100)}%
+                  {formatProbability(baselineTitle)} →{" "}
+                  {formatProbability(scenario.championshipProbability)}
                 </div>
                 <div
                   className={
@@ -376,13 +368,7 @@ export default function PredictiveTradeImpact({
           ) : null}
 
           <p className="mt-3 text-xs leading-4 text-neutral-600">
-            Scenario odds rerun the same league-strength simulation with both
-            teams&apos; post-trade optimal projected lineups.{" "}
-            {lowEvidence
-              ? "Because football evidence is still sparse, both baseline and scenario probabilities are conservatively shrunk toward league-neutral priors. "
-              : ""}
-            They are model estimates, not guarantees or sportsbook
-            probabilities.
+            {scenario ? "The same season simulation uses each team’s change in optimal lineup strength. A trade cannot undo elimination or a completed playoff result." : "Odds changes require a verified schedule and complete projected lineups for both teams before and after the trade."}
           </p>
         </section>
       ) : null}

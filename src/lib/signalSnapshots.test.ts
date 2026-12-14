@@ -26,3 +26,9 @@ test("rejects incomplete, duplicate, or malformed saved signal snapshots", () =>
     null,
   );
 });
+
+test("stored legacy buy signals are translated for the current owner before rendering", () => {
+  const saved = materializeStoredSignalResults(["p1"], [{...rows[0], signal:"BUY_LOW"}]);
+  assert.equal(saved?.get("p1")?.signal,"HOLD");
+  assert.equal(saved?.get("p1")?.reasonCodes[0].code,"HOLD_DIP");
+});

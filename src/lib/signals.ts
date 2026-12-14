@@ -1,6 +1,6 @@
 import type { PlayerMarketData } from "@/lib/metrics";
 
-export type SignalType = "SELL_HIGH" | "HOLD" | "BUY_LOW" | "CUT_BAIT" | "WATCH";
+export type SignalType = "SELL_HIGH" | "HOLD" | "CUT_BAIT" | "WATCH";
 export type Confidence = "LOW" | "MEDIUM" | "HIGH";
 export interface ReasonCode { code: string; label: string; detail: string; }
 export interface SignalResult { signal: SignalType; score: number; confidence: Confidence; reasonCodes: ReasonCode[]; }
@@ -14,6 +14,10 @@ export interface RosterContext {
   age: number | null;
 }
 
+export const holdThroughDip = {
+  code: "HOLD_DIP", label: "Hold through the dip",
+  detail: "Already rostered. A lower price alone is not a reason to sell. Check usage and role before moving this player.",
+};
 const INJURY_FLAGS = new Set(["Out", "IR", "PUP", "Suspended", "NA"]);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -94,7 +98,10 @@ export function computeSignal(market: PlayerMarketData, ctx: RosterContext): Sig
   if (market.isStale || market.observationCount < 3 || !hasReliableMomentumWindow || recent14Count < 2 || spanDays < 3) signal = "WATCH";
   else if (flagged) signal = ctx.slot === "STARTER" ? "HOLD" : "WATCH";
   else if (nearHigh && (pct7d > 5 || pct30d > 10) && (needState === "SURPLUS" || ctx.slot === "BENCH" || ctx.slot === "TAXI" || (ctx.teamWindow === "REBUILDER" && (ctx.age ?? 0) >= 26)) && score >= 66) signal = "SELL_HIGH";
-  else if (bigDrawdown && ctx.slot !== "IR" && needState !== "SURPLUS" && !flagged && (market.currentValue ?? 0) >= 800) signal = "BUY_LOW";
+  else if (bigDrawdown && ctx.slot !== "IR" && needState !== "SURPLUS" && !flagged && (market.currentValue ?? 0) >= 800) {
+    signal = "HOLD";
+    reasonCodes.unshift(holdThroughDip);
+  }
   else if ((market.currentValue ?? 9999) < 1000 && market.change30d !== null && pct30d < -10 && (ctx.slot === "BENCH" || ctx.slot === "TAXI") && needState === "SURPLUS") signal = "CUT_BAIT";
   else if (volatility > 0.2 && market.observationCount < 6) signal = "WATCH";
   else reasonCodes.push({ code: "STABLE", label: "No compelling edge", detail: "Current value, valid recent movement, and league-relative roster context do not support a directional action." });

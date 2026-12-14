@@ -76,3 +76,15 @@ test("a valid, stable history can produce a decision-grade HOLD", () => {
   assert.equal(result.signal, "HOLD");
   assert.equal(result.confidence, "HIGH");
 });
+
+test("a deep drawdown on an owned receiver is a hold, never an acquisition", () => {
+  const result = computeSignal(market({
+    high: {value:6000, observedAt:"2026-08-10T12:00:00.000Z"},
+    distanceFromHigh: {points:-2000,percent:-33.3},
+    change7d: {points:-2000,percent:-33.3,fromValue:6000,fromObservedAt:"2026-08-13T12:00:00.000Z"},
+    observationCount: 6,
+    sparkline: [6000,5000,4000].map((value,i) => ({value,observedAt:`2026-08-${10+5*i}T12:00:00.000Z`})),
+  }), {...context,position:"WR",slot:"BENCH"});
+  assert.equal(result.signal, "HOLD");
+  assert.equal(result.reasonCodes[0].code, "HOLD_DIP");
+});

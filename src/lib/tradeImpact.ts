@@ -6,7 +6,7 @@ import { getCachedDynastyBoysSimulation } from "@/lib/leagueSimulation";
 import { getDecisionGradePredictiveModels } from "@/lib/predictiveSafety";
 import { computeAllTeamValuations, getLatestSlotMap } from "@/lib/teamMetrics";
 import { publicTeamName } from "@/lib/publicIdentity";
-import { getProjectionDashboardData } from "@/lib/weeklyProjection";
+import { loadWeeklyLineup } from "./weeklyLineup";
 import type { SimulationContext } from "@/lib/simulationCore";
 
 export interface PredictiveTradeAsset {
@@ -19,7 +19,7 @@ export interface PredictiveTradeAsset {
   marketValue: number;
   modelValue: number;
   forecast1y: number;
-  projectedPpg: number;
+  projectedPpg: number | null;
   slot: string;
 }
 
@@ -30,7 +30,9 @@ export interface TradeImpactData {
   primaryManagerName: string;
   baselinePlayoff: number;
   baselineTitle: number;
-  evidenceWeight: number;
+  lineupWeight: number;
+  iterations: number;
+  oddsAvailable: boolean;
 }
 
 /**
@@ -51,19 +53,8 @@ export async function getTradeImpactData(): Promise<TradeImpactData | null> {
   const playerIds = [...new Set(entries.map((entry) => entry.playerId))];
   const [models, projectionData] = await Promise.all([
     getDecisionGradePredictiveModels(playerIds),
-    getProjectionDashboardData(),
+    loadWeeklyLineup().catch(() => null),
   ]);
-  const weeklyProjectionByPlayer = new Map(
-    projectionData.current.map((row) => [
-      row.playerId,
-      row.projectedFantasyPoints,
-    ]),
-  );
-  const weeklyWithheld = new Set(
-    projectionData.unavailable
-      .filter((row) => row.status === "EXCLUDED")
-      .map((row) => row.playerId),
-  );
   const assets: PredictiveTradeAsset[] = [];
 
   for (const entry of entries) {
@@ -79,9 +70,7 @@ export async function getTradeImpactData(): Promise<TradeImpactData | null> {
       marketValue: model.currentValue,
       modelValue: model.modelValue,
       forecast1y: model.forecast1y.mean,
-      projectedPpg: weeklyWithheld.has(entry.playerId)
-        ? 0
-        : weeklyProjectionByPlayer.get(entry.playerId) ?? 0,
+      projectedPpg: projectionData?.projected.get(entry.player.sleeperId) ?? null,
       slot: slotMap.get(`${entry.managerId}:${entry.playerId}`) ?? "BENCH",
     });
   }
@@ -111,6 +100,8 @@ export async function getTradeImpactData(): Promise<TradeImpactData | null> {
     primaryManagerName: publicTeamName(primary),
     baselinePlayoff: baseline?.playoffProbability ?? 0,
     baselineTitle: baseline?.championshipProbability ?? 0,
-    evidenceWeight: simulation.evidenceWeight,
+    lineupWeight: simulation.lineupWeight,
+    iterations: simulation.iterations,
+    oddsAvailable: simulation.ready && !!baseline,
   };
 }

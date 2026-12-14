@@ -107,12 +107,18 @@ export default async function HomePage() {
   const playerNamesBySleeper = Object.fromEntries(Object.entries(catalog).map(([id, player]) => [id, player.full_name ?? `Player ${id}`]));
   const recentTradeSummaries = recentTrades.map(tx => ({ ...tx, summary: summarizeRecentTrade(tx, teamNamesByRoster, playerNamesBySleeper) }));
   const playerIds = roster.map((p) => p.id);
-  const [marketData, marketMix, sourceStatuses, signals] = await Promise.all([
+  // Require affirmative external ownership even when a trade occurred after the last sync.
+  const liveOwn = new Set(sleeperRosters.find(r => r.roster_id === manager.sleeperRosterId)?.players ?? []);
+  const externalIds = sleeperRosters.flatMap(r => r.roster_id === manager.sleeperRosterId ? [] : r.players ?? [])
+    .filter(id => !liveOwn.has(id));
+  const [marketData, marketMix, sourceStatuses, signals, externalPlayers] = await Promise.all([
     computeMarketDataForPlayers(playerIds),
     getFreshCurrentMarketMix(playerIds),
     getLatestMarketSourceStatuses(),
     getCurrentSignalResults(playerIds),
+    prisma.player.findMany({ where: { sleeperId: { in: externalIds } }, select: { id: true } }),
   ]);
+  const confirmedExternal = new Set(externalPlayers.map(p => p.id));
   const rows: PlayerRow[] = roster.map((player) => {
       const market = marketData.get(player.id)!,
         mix = marketMix.get(player.id)!,
@@ -190,7 +196,7 @@ export default async function HomePage() {
     actionable = rows
       .filter(
         (r) =>
-          ["SELL_HIGH", "BUY_LOW", "CUT_BAIT"].includes(r.signal ?? "") &&
+          ["SELL_HIGH", "CUT_BAIT"].includes(r.signal ?? "") &&
           r.signalConfidence !== "LOW",
       )
       .sort((a, b) => (b.signalScore ?? 0) - (a.signalScore ?? 0))
@@ -220,7 +226,7 @@ export default async function HomePage() {
     illegalIr = rows.filter((row) => row.slot === "IR" && irEligible(catalog[roster.find(player => player.id === row.id)!.sleeperId]?.injury_status || row.status, league.settings) === false),
     taxi = taxiDeadlineLabel(Number(league.settings.taxi_deadline), league.status === "in_season"),
     topSell = rows.filter((row) => row.signal === "SELL_HIGH" && row.signalConfidence !== "LOW").sort((a, b) => (b.signalScore ?? 0) - (a.signalScore ?? 0))[0],
-    topBuy = [...predictionModels.values()].filter(row => !playerIds.includes(row.playerId) && row.confidence === "HIGH" && row.modelEdgePercent > 0).sort((a, b) => b.modelEdgePercent - a.modelEdgePercent)[0],
+    topBuy = [...predictionModels.values()].filter(row => !playerIds.includes(row.playerId) && confirmedExternal.has(row.playerId) && row.confidence === "HIGH" && row.modelEdgePercent > 0).sort((a, b) => b.modelEdgePercent - a.modelEdgePercent)[0],
     faabUsed = sleeperRosters.find((roster) => roster.roster_id === manager.sleeperRosterId)?.settings?.waiver_budget_used,
     faabRemaining = Number.isFinite(faabUsed) ? Math.max(0, Number(league.settings.waiver_budget ?? 100) - Number(faabUsed)) : null,
     capitalAsOf = rows.map((row) => row.currentObservedAt).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
