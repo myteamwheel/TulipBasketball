@@ -80,6 +80,8 @@ sheet = list(csv.reader(io.StringIO(download("sf.csv", ARCHIVE))))
 assert sheet[0][0] == "Date" and len(sheet) > 1000
 columns = index_by(range(1,len(sheet[0])), lambda i: norm(sheet[0][i]))
 daily = {row[0]: row for row in sheet[1:]}
+# Match the historical draft labels Cameron Ward and Isaih Pacheco by Sleeper ID.
+archived = json.loads(Path("src/data/pick-ktc-archive.json").read_text())["assets"]
 early = defaultdict(dict)
 for row in csv.reader(io.StringIO(download("testcsv", LEGACY))):
     if row[2] and row[7] in ("QB","RB","WR","TE"):
@@ -117,7 +119,8 @@ def collect(job):
     user = users.get(owner) or {}
     name = (meta["first_name"]+" "+meta["last_name"]).strip()
     player = by_id.get(overrides.get(pid)) or one(by_name[(norm(name),meta["position"])])
-    col = one(columns[norm(player["playerName"] if player else name)])
+    historical = archived.get(pid, {})
+    col = one(columns[norm(player["playerName"] if player else historical.get("name", name))])
     series = dict(early.get(pid, {}))
     if col:
         for day, row in daily.items():
@@ -137,6 +140,9 @@ def collect(job):
             for pt in json.loads(chart[1])["overallValue"]:
                 d = pt["d"]
                 series["20"+d[:2]+"-"+d[2:4]+"-"+d[4:]] = ktc(pt["v"])
+    for day, value, _ in historical.get("rows", []):
+        if not series.get(day):
+            series[day] = value
     milestones = {years: series_value(series, start.replace(year=start.year + years), 14) for years in (1, 3)}
     now = series_value(series,today,7)
     if player and (not now or board_date.isoformat() > now["date"]):

@@ -111,7 +111,27 @@ def main():
             q=p[k]
             if q and q["value"]>0:series[p["playerId"]][q["date"]]=q["value"]
 
+    # The dated extract is pinned so routine refreshes do not depend on Wayback.
+    # Never use the capture date as the quote date or infer a value from a blank.
+    archive=load("pick-ktc-archive")
+    assert archive["format"]=="Superflex"
+    for asset,profile in archive["assets"].items():
+        for dt,v,src in profile["rows"]:
+            assert 0<v<=9999 and dt.replace("-","") < archive["sources"][src].split("/web/")[1][:8]
+            series[asset].setdefault(dt,v)
+
+    def pricing_day(tx):
+        # Match prior-day UTC quotes in trade-chart-prices. Ownership still changes
+        # on completion. Use creation as the cutoff even for delayed approvals.
+        return datetime.fromtimestamp(raw[tx][1]["created"]/1000,timezone.utc).date()
+
+    # Eligibility uses listing dates only. Never carry a future quote backwards.
+    first={k:min(dt for dt,v in chart.items() if v>0) for k,chart in series.items()
+           if ":" in k and any(v>0 for v in chart.values())}
+    scenario=0
+
     def price(asset,dt,tx=None):
+        if tx:dt=pricing_day(tx)
         if tx:
             q=archived.get(tx,{}).get(archive_key(asset))
             if q and "KTC" in q["method"] and "POST" not in q["method"] and 0<q["value"]<=9999 and 0<(dt-date.fromisoformat(q["date"])).days<=7:
@@ -120,6 +140,21 @@ def main():
         for age in range(1 if tx else 0,8 if tx else 15):
             v=chart.get((dt-timedelta(days=age)).isoformat())
             if v and 0<v<=9999:return v
+        if tx and ":" in asset:
+            y,r,_=asset.split(":")
+            listed=first.get(f"{y}:{r}")
+            if listed and str(dt)<=listed:
+                if scenario:
+                    prior=series[f"{int(y)-1}:{r}"]
+                    for age in range(1,8):
+                        stamp=str(dt-timedelta(days=age))
+                        if prior.get(stamp,0)>0:
+                            proxy=round(prior[stamp]*scenario/100)
+                            notes.add(f"Estimate {label(asset)} · {proxy} from {int(y)-1} R{r} on {stamp}")
+                            return proxy
+                gaps.add(f"{label(asset)} · {dt} · first quote {listed}")
+                return None
+        gaps.add(f"{label(asset)} · {dt}")
         return None
 
     def label(a):
@@ -145,13 +180,16 @@ def main():
         for rid,basket in sent.items():
             owner=owners.get((year,rid))
             if not owner:continue
-            deal=dict(tx=tx,at=at,owner=owner,rid=rid,sent=basket,got=received[rid],kind=m["type"],cash=bool(m.get("waiver_budget")))
+            deal=dict(tx=tx,at=at,owner=owner,rid=rid,sent=basket,got=received[rid],kind=m["type"],cash=sum(f["amount"]*((f["receiver"]==rid)-(f["sender"]==rid)) for f in m.get("waiver_budget") or []))
             for asset in basket:
                 exits[owner,asset].append(deal)
                 if ":" in asset and m["type"]=="trade":sales[asset].append(deal)
 
     def share(deal,asset):
-        if deal["cash"]:return None
+        if deal["cash"]:notes.add(f"FAAB {deal['cash']:+} excluded · {day(deal['at'])}")
+        # Identical year/round benchmarks imply equal shares even before listing.
+        if ":" in asset and all(a.rsplit(":",1)[0]==asset.rsplit(":",1)[0] for a in deal["sent"]):
+            return 1/len(deal["sent"])
         if len(deal["sent"])==1:return 1
         values={a:price(a,day(deal["at"]),deal["tx"]) for a in deal["sent"]}
         if not all(values.values()):return None
@@ -160,7 +198,7 @@ def main():
     weeks={(int(w["season"]),w["week"],owners.get((int(w["season"]),row["roster_id"]))):row
            for w in load("trade-matchups")["weeks"] for row in w["rows"]}
     calendar=[(int(w["season"]),w["week"],w["start"]) for w in metadata["calendar"] if w["week"]<=17]
-    def track(asset,owner,since,cutoff,origin,own_quote=None):
+    def track(asset,owner,since,cutoff,origin):
         # Only the first ownership period is credited. If a returned pick is
         # exercised, follow its actual player. A resale locks proceeds at sale.
         disposal=next((x for x in exits[owner,asset] if x["at"]>since and day(x["at"])<=cutoff),None)
@@ -186,40 +224,79 @@ def main():
         if not disposal:
             if not any(y==cutoff.year and o==owner for (y,_),o in owners.items()):
                 return None,pts,starts,"manager left"
-            value=own_quote if own_quote is not None else price(asset,cutoff)
+            value=price(asset,cutoff)
             return value,pts,starts,"held" if value is not None else "no quote"
         if disposal["kind"]!="trade":
             return (0 if disposal["kind"] in ("free_agent","waiver") else None),pts,starts,"released" if disposal["kind"] in ("free_agent","waiver") else "other exit"
         part=share(disposal,asset)
         quotes=[price(a,day(disposal["at"]),disposal["tx"]) for a in disposal["got"]]
+        if not quotes:gaps.add(f"{label(asset)} · {'FAAB only' if disposal['cash'] else 'no return'} · {day(disposal['at'])}")
         value=sum(quotes)*part if quotes and all(quotes) and part is not None else None
         return value,pts,starts,"resold" if value is not None else "unpriced resale"
 
-    def measure(assets,owner,since,d,weight,year,drafted):
+    def measure(assets,owner,since,d,weight,year):
         origin=d["ts"]
         target=date.fromisoformat(d["start"]).replace(year=d["year"]+year)
         if target>TODAY:return None
-        milestone=d["one" if year==1 else "two"]
-        quote=milestone["value"] if milestone and milestone["value"]>0 and 0<=(target-date.fromisoformat(milestone["date"])).days<=14 else None
-        if not assets or weight is None:return [None,None,None,"unallocated"]
-        tracks=[track(a,owner,since,target,origin,quote if drafted else None) for a in assets]
+        if not assets:gaps.add("FAAB only" if notes else "No return recorded")
+        if not assets or weight is None:return [None,None,None,"unallocated",sorted(gaps),sorted(notes)]
+        tracks=[track(a,owner,since,target,origin) for a in assets]
         def total(i):
             return None if any(t[i] is None for t in tracks) else round(sum(t[i] for t in tracks)*weight,2)
-        return [total(0),total(1),total(2),", ".join(sorted(set(t[3] for t in tracks)))]
+        return [total(0),total(1),total(2),", ".join(sorted(set(t[3] for t in tracks))),sorted(gaps),sorted(notes)]
+
+    def outcomes(d,deal=None):
+        results=[]
+        for horizon in (1,2):
+            gaps.clear()
+            notes.clear()
+            if deal:
+                weight=share(deal,d["key"])
+                result=measure(deal["got"],deal["owner"],deal["at"],d,weight,horizon)
+            else:
+                result=measure([d["playerId"]],d["owner"],d["ts"],d,1,horizon)
+            results.append(result)
+        return results
+
+    gaps=set()
+    notes=set()
+
+    def sale_marks(d,deal):
+        gaps.clear()
+        notes.clear()
+        weight=share(deal,d["key"])
+        cost=price(d["key"],day(deal["at"]),deal["tx"])
+        return dict(weight=round(weight,5) if weight is not None else None,cost=cost,
+                    results=outcomes(d,deal))
 
     decisions=[]
     for key,d in selected.items():
         base=d["at"]["value"] if d["at"] and d["at"]["value"]>0 else None
+        d["key"]=key
+        start=date.fromisoformat(d["start"])
+        if not base:
+            base=next((series[d["playerId"]][str(start-timedelta(i))] for i in range(1,8)
+                       if series[d["playerId"]].get(str(start-timedelta(i)),0)>0),None)
+        def mark(y):
+            target=start.replace(year=start.year+y)
+            return price(d["playerId"],target) if target<=TODAY else None
         sale_list=sales[key]
         item=dict(key=key,year=d["year"],round=d["round"],slot=d["slot"],player=d["name"],owner="owner:"+d["owner"],
-                  baseline=base,at=d["start"],playerMarks=[d[k]["value"] if d[k] and d[k]["value"]>0 else None for k in ("one","two")],draft=[measure([d["playerId"]],d["owner"],d["ts"],d,1,y,True) for y in (1,2)],sales=[])
+                  baseline=base,at=d["start"],playerMarks=[mark(y) for y in (1,2)],draft=outcomes(d),sales=[])
         for deal in sale_list:
-            weight=share(deal,key)
             item["sales"].append(dict(owner="owner:"+deal["owner"],date=str(day(deal["at"])),tx=deal["tx"],
                 sent=", ".join(map(label,deal["sent"])),got=", ".join(map(label,deal["got"])),
-                solo=len(deal["sent"])==1 and not deal["cash"],weight=round(weight,5) if weight is not None else None,
-                cost=price(key,day(deal["at"]),deal["tx"]),
-                results=[measure(deal["got"],deal["owner"],deal["at"],d,weight,y,False) for y in (1,2)]))
+                solo=len(deal["sent"])==1 and not deal["cash"],**sale_marks(d,deal)))
+        # Keep model outputs separate. Only serialize observations affected by a proxy.
+        for scenario in (75,100):
+            alt=outcomes(d)
+            if alt!=item["draft"]:
+                item.setdefault("models",{})[str(scenario)]=alt
+            for deal,sale in zip(sale_list,item["sales"]):
+                model=sale_marks(d,deal)
+                if any(v!=sale[k] for k,v in model.items()):
+                    sale.setdefault("models",{})[str(scenario)]=model
+        scenario=0
         decisions.append(item)
     assert all(sum(d["year"]==y for d in decisions)==48 for y in set(d["year"] for d in decisions))
     assert all(0 < t["weight"] <= 1 for d in decisions for t in d["sales"] if t["weight"] is not None)
